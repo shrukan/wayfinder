@@ -1,0 +1,74 @@
+package store — Package store keeps values by key, on disk or in memory. [2 files, 142 lines, imported by 2, imports 1, instability 0.33, API 17 of 22, 11 unused outside, 1 complex] @store.go:4
+  group entry points (8)
+    func NewDisk(string) *store.Disk — NewDisk returns a store that writes below dir. [used ×2 in 1 pkg] @store.go:48
+      group used in (1)
+        site main.main — d := store.NewDisk("/var/lib/app") @main.go:11
+    func Open(string) (store.Store, error) — Open picks a store by name: "disk" or "memory". [used ×2 in 2 pkgs] @store.go:76
+      group used in (2)
+        site cache.New — s, err := store.Open(name) @cache.go:11
+        site main.main — s, _ = store.Open("memory") @main.go:15
+      func NewDisk(string) *store.Disk — NewDisk returns a store that writes below dir. @store.go:48
+    method Disk.Get(string) (string, error) — Get reads key. [not used outside] @store.go:51
+      method Disk.path(string) string @store.go:61
+    method Disk.Put(string, string) error — Put writes key. [not used outside] @store.go:54
+      func classify(string, int) int — classify sorts a key into a bucket; tangled on purpose (cognitive complexity 20). [complex 20] @flush.go:36
+    func Flush(string) — Flush writes every pending value below dir, in the background. [not used outside, effects: fs, time, go, sync] @flush.go:22
+    method Memory.Get(string) (string, error) — Get reads key. [not used outside] @store.go:67
+    method Memory.Put(string, string) error — Put sets key. [not used outside] @store.go:70
+    func Unused() — Unused is used by nobody outside. [not used outside] @store.go:84
+  group types (5)
+    type Store — interface [used ×2 in 2 pkgs] @store.go:28
+      group used in (2)
+        site cache (package level) — type Cache struct{ s store.Store } @cache.go:7
+        site main.main — var s store.Store = d @main.go:13
+      impls implementations {interface} @store.go:28
+      method Get(string) (string, error) — Get returns the value of key. [used ×1 in 1 pkg] {interface} @store.go:30
+      method Put(string, string) error [used ×1 in 1 pkg] {interface} @store.go:31
+      func Open(string) (store.Store, error) — Open picks a store by name: "disk" or "memory". [constructor, used ×2 in 2 pkgs] @store.go:76
+    type Disk — struct [not used outside] @store.go:40
+      field Dir — string [`json:"dir"`, used ×1 in 1 pkg] @store.go:42
+      field puts — int @store.go:43
+      field Options — Options [embedded, not used outside] @store.go:44
+      func NewDisk(string) *store.Disk — NewDisk returns a store that writes below dir. [constructor, used ×2 in 1 pkg] @store.go:48
+      method Get(string) (string, error) — Get reads key. [not used outside] @store.go:51
+      method Put(string, string) error — Put writes key. [not used outside] @store.go:54
+    type Mode — int [not used outside] @store.go:19
+      const Lazy — Mode [= 0, not used outside] @store.go:23
+      const Eager — Mode [= 1, used ×1 in 1 pkg] @store.go:24
+    type Memory — map [not used outside] @store.go:64
+      method Get(string) (string, error) — Get reads key. [not used outside] @store.go:67
+      method Put(string, string) error — Put sets key. [not used outside] @store.go:70
+    type Options — struct [not used outside] @store.go:35
+      field Sync — bool [not used outside] @store.go:36
+  group vars (1)
+    var ErrMissing — error [= errors.New("store: missing key"), used ×1 in 1 pkg] @store.go:13
+  group consts (1)
+    const MaxKey — untyped int [= 64, used ×1 in 1 pkg] @store.go:16
+  group state (3)
+    var pending — map[string]string [written in init, Disk.Put] @flush.go:13
+    var flushes — int [written in Flush] @flush.go:14
+    func init() [runs at start] @flush.go:17
+  group files (2)
+    file flush.go — Background flushing: a goroutine writes the values Lazy stores hold. [58 lines, 1 complex] @flush.go:3
+      func init() @flush.go:17
+      func Flush(string) — Flush writes every pending value below dir, in the background. [effects: fs, time, go, sync] @flush.go:22
+      func classify(string, int) int — classify sorts a key into a bucket; tangled on purpose (cognitive complexity 20). [complex 20] @flush.go:36
+    file store.go — Package store keeps values by key, on disk or in memory. [84 lines] @store.go:4
+      type Mode — int @store.go:19
+      type Store — interface @store.go:28
+      type Options — struct @store.go:35
+      type Disk — struct @store.go:40
+      func NewDisk(string) *store.Disk — NewDisk returns a store that writes below dir. @store.go:48
+      method Disk.Get(string) (string, error) — Get reads key. @store.go:51
+      method Disk.Put(string, string) error — Put writes key. @store.go:54
+      method Disk.path(string) string @store.go:61
+      type Memory — map @store.go:64
+      method Memory.Get(string) (string, error) — Get reads key. @store.go:67
+      method Memory.Put(string, string) error — Put sets key. @store.go:70
+      func Open(string) (store.Store, error) — Open picks a store by name: "disk" or "memory". @store.go:76
+      func Unused() — Unused is used by nobody outside. @store.go:84
+  group imports (1)
+    package util — Package util has small helpers. [imported by 1] @util.go:1
+  group imported by (2)
+    package app [imported by 0] @main.go:1
+    package cache — Package cache puts a store behind a cache. [imported by 0] @cache.go:1
