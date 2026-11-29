@@ -165,11 +165,10 @@ M.descriptions = {
 	},
 }
 
---- The description of an action, prefixed so which-key groups read as
---- wayfinder's.
+--- The description of an action. The keys live in wayfinder's own windows
+--- only, so it needs no prefix to say whose they are.
 function M.desc(window, action)
-	local d = (M.descriptions[window] or {})[action]
-	return d and ("wayfinder: " .. d) or nil
+	return (M.descriptions[window] or {})[action]
 end
 
 local function config(window)

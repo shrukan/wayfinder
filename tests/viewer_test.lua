@@ -1293,7 +1293,7 @@ do
 		check(not mapped("/"), "keys: search has no key")
 		check(mapped("<CR>") and mapped("gp"), "keys: the others stay")
 		check(
-			vim.fn.maparg("gp", "n", false, true).desc == "wayfinder: the package of this entry",
+			vim.fn.maparg("gp", "n", false, true).desc == "the package of this entry",
 			"keys: described for which-key"
 		)
 		vim.api.nvim_feedkeys(vim.keycode("<F1>"), "x", false)
