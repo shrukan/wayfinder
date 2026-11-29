@@ -38,6 +38,9 @@ M.config = {
 	-- :Wayfinder objects: the objects of the function at the cursor, in a
 	-- window on the right
 	sidebar = { width = 50 },
+	-- the keys of wayfinder's windows, by window and action: a key, a list
+	-- of keys, or false for none; see require("wayfinder.keys").defaults
+	keys = require("wayfinder.keys").defaults,
 }
 
 -- views whose JSON is a wayfinder tree document, and the objects sidebar
@@ -45,7 +48,13 @@ M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects" }
 M.layouts = { "float", "current", "split" }
 
 function M.setup(opts)
-	M.config = vim.tbl_deep_extend("force", M.config, opts or {})
+	opts = vim.deepcopy(opts or {})
+	-- keys are replaced action by action: a list of keys given for an action
+	-- takes the place of its default list, it is not merged into it
+	local user_keys = opts.keys
+	opts.keys = nil
+	M.config = vim.tbl_deep_extend("force", M.config, opts)
+	M.config.keys = require("wayfinder.keys").merge(M.config.keys, user_keys)
 end
 
 local function notify(msg, level)

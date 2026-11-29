@@ -221,6 +221,22 @@ way.
 | package vars | package-level variables and constants it reads |
 | func values | functions it passes or stores instead of calling: what the call tree cannot follow |
 
+Every key can be changed or turned off, by window and action; the help and
+the border hints follow, and each key has a description, so which-key
+lists them:
+
+```lua
+opts = {
+  keys = {
+    tree = { close = { "q", "<Esc>" }, search = false, help = "<F1>" },
+    sidebar = { close = "Q" },
+  },
+}
+```
+
+The actions and their defaults are in `require("wayfinder.keys").defaults`
+and `:help wayfinder-config-keys`.
+
 `(n)` after a group is its number of entries. `used ×n` counts how often a
 name appears in the function, signature included; `read ×n` / `write ×n`
 count a field's reads and writes; `×n` on a call in the tree counts the

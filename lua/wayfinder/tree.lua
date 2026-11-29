@@ -7,6 +7,8 @@ local Popup = require("nui.popup")
 local godoc = require("wayfinder.godoc")
 local Split = require("nui.split")
 
+local keys = require("wayfinder.keys")
+
 local M = {}
 
 M.icons = {
@@ -130,57 +132,69 @@ local function kind_hl(kind)
 	return "Wayfinder" .. kind:sub(1, 1):upper() .. kind:sub(2)
 end
 
+-- the help of each window: prose, and {action, text…} that keys.help
+-- turns into lines with the keys as they are configured
 local help = {
 	float = {
 		"The code pane follows the cursor.",
 		"",
-		"<CR>       toggle an entry with children;",
-		"           on a leaf, go into the code",
-		"           (a handler opens into what it calls,",
-		"           an interface method into its",
-		"           implementations, from gopls)",
-		"gd  <C-l>  go into the code of any entry",
-		"           (q or <C-h> there comes back;",
-		"           <C-w>l and <C-w>h work too)",
-		"go         open the code for real and close",
-		"O          right pane: the code, the objects of",
-		"           the function under the cursor above",
-		"           the code (a tall float), or the",
-		"           objects alone",
-		"p          hide / show the right pane",
-		"o   <Tab>  toggle",
-		"l   h      expand / collapse or go to parent",
-		"L   H      expand all below / collapse all",
-		"gp         the package of the entry, in its view",
-		"<C-o>      back to the view before (gp)",
-		"gr         who calls the function (gopls)",
-		"-          up to the entry it belongs to",
-		"K          show the full entry",
-		"D          details: full / compact lines",
-		"/          find any entry, collapsed ones too",
-		"q          close",
+		{
+			"activate",
+			"toggle an entry with children;",
+			"on a leaf, go into the code",
+			"(a handler opens into what it calls,",
+			"an interface method into its",
+			"implementations, from gopls)",
+		},
+		{ "jump", "go into the code of any entry" },
+		{ "focus_code", "go into the code (back from there:", "q or <C-h>)" },
+		{ "open", "open the code for real and close" },
+		{
+			"mode",
+			"right pane: the code, the objects of",
+			"the function under the cursor above",
+			"the code (a tall float), or the",
+			"objects alone",
+		},
+		{ "preview", "hide / show the right pane" },
+		{ "toggle", "toggle" },
+		{ "expand", "expand" },
+		{ "collapse", "collapse or go to parent" },
+		{ "expand_all", "expand all below" },
+		{ "collapse_all", "collapse all" },
+		{ "package", "the package of the entry, in its view" },
+		{ "back", "back to the view before" },
+		{ "callers", "who calls the function (gopls)" },
+		{ "parent", "up to the entry it belongs to" },
+		{ "info", "show the full entry" },
+		{ "details", "details: full / compact lines" },
+		{ "search", "find any entry, collapsed ones too" },
+		{ "help", "these keys" },
+		{ "close", "close" },
 		"",
 		"×n on a call: how many places call it",
 	},
 	code = {
 		"An ordinary buffer: read, search, use LSP, edit.",
 		"",
-		"q  <C-h>   back to the tree (or <C-w>h)",
-		"<C-k>      up to the objects, when they are",
-		"           above the code (or <C-w>k)",
-		"go         open the file for real here and close",
-		"g?         these keys",
+		{ "tree", "back to the tree" },
+		{ "objects", "up to the objects, when they are", "above the code" },
+		{ "open", "open the file for real here and close" },
+		{ "help", "these keys" },
 	},
 	objects = {
 		"What the function works with, by kind.",
 		"",
-		"<CR>       an object's definition: in the code",
-		"           below, or the pane turns to code",
-		"           (O turns it back)",
-		"<C-j>      down to the code below (or <C-w>j)",
-		"o  <Tab>   open / close a group",
-		"q  <C-h>   back to the tree",
-		"O          back to the code",
+		{
+			"activate",
+			"an object's definition: in the code",
+			"below, or the pane turns to code;",
+			"on a group, open / close it",
+		},
+		{ "code", "down to the code below" },
+		{ "tree", "back to the tree" },
+		{ "mode", "back to the code" },
+		{ "help", "these keys" },
 		"",
 		"(n)        entries in the group",
 		"used ×n    times the name appears in the",
@@ -189,22 +203,24 @@ local help = {
 		"write ×n",
 	},
 	window = {
-		"<CR>       toggle an entry with children;",
-		"           on a leaf, jump to the code",
-		"gd  go     jump to the code of any entry",
-		"           (<C-o> comes back)",
-		"p          preview the code, stay in the tree",
-		"o   <Tab>  toggle",
-		"l   h      expand / collapse or go to parent",
-		"L   H      expand all below / collapse all",
-		"gp         the package of the entry, in its view",
-		"<C-o>      back to the view before (gp)",
-		"gr         who calls the function (gopls)",
-		"-          up to the entry it belongs to",
-		"K          show the full entry",
-		"D          details: full / compact lines",
-		"/          find any entry, collapsed ones too",
-		"q          close",
+		{ "activate", "toggle an entry with children;", "on a leaf, jump to the code" },
+		{ "jump", "jump to the code of any entry", "(<C-o> comes back)" },
+		{ "open", "the same" },
+		{ "preview", "preview the code, stay in the tree" },
+		{ "toggle", "toggle" },
+		{ "expand", "expand" },
+		{ "collapse", "collapse or go to parent" },
+		{ "expand_all", "expand all below" },
+		{ "collapse_all", "collapse all" },
+		{ "package", "the package of the entry, in its view" },
+		{ "back", "back to the view before" },
+		{ "callers", "who calls the function (gopls)" },
+		{ "parent", "up to the entry it belongs to" },
+		{ "info", "show the full entry" },
+		{ "details", "details: full / compact lines" },
+		{ "search", "find any entry, collapsed ones too" },
+		{ "help", "these keys" },
+		{ "close", "close" },
 	},
 }
 
@@ -752,22 +768,6 @@ local function go_spans(text)
 	return parse_go("", text, " {}")
 end
 
--- marks for help text: the keys before the description column (11) in
--- WayfinderKey, a line of prose in WayfinderDetail
-local function help_marks(lines)
-	local marks = {}
-	for i, l in ipairs(lines) do
-		if l:match("^%S") and l:sub(10, 11) == "  " then
-			local keys = l:sub(1, 11):gsub("%s+$", "")
-			marks[#marks + 1] = { i - 1, 0, #keys, "WayfinderKey" }
-		elseif l:match("^%S") then
-			marks[#marks + 1] = { i - 1, 0, #l, "WayfinderDetail" }
-		end
-	end
-
-	return marks
-end
-
 ---@param marks? table[] {row, start_col, end_col, hl_group}, 0-based
 local function popup(h, title, lines, keys, marks)
 	local width = 0
@@ -1106,9 +1106,9 @@ function M.open(doc, opts)
 			end
 
 			mapped[buf] = {}
-			for key, fn in pairs(code_keys) do
+			for key, m in pairs(code_keys) do
 				if vim.fn.maparg(key, "n", false, true).buffer ~= 1 then
-					vim.keymap.set("n", key, fn, { buffer = buf, nowait = true, silent = true })
+					vim.keymap.set("n", key, m[1], { buffer = buf, nowait = true, silent = true, desc = m[2] })
 					table.insert(mapped[buf], key)
 				end
 			end
@@ -1149,11 +1149,14 @@ function M.open(doc, opts)
 		-- shows loc in the code pane. A file not open yet is loaded inside
 		-- that window, so filetype and highlighting autocmds that act on the
 		-- current buffer set it up as for any file.
+		-- what the panes' keys are, as configured
 		local hints = {
-			code = " q tree · go open · g? keys ",
-			both = " q tree · <C-k> objects · go open ",
-			objects = " <CR> definition · q tree · O code ",
+			code = keys.hint("code", { { "tree", "tree" }, { "open", "open" }, { "help", "keys" } }),
+			both = keys.hint("code", { { "tree", "tree" }, { "objects", "objects" }, { "open", "open" } }),
+			objects = keys.hint("objects", { { "activate", "definition" }, { "tree", "tree" }, { "mode", "code" } }),
 		}
+		local objects_hint =
+			keys.hint("objects", { { "activate", "show below" }, { "code", "code" }, { "tree", "tree" } })
 		local function set_hint()
 			pcall(function()
 				h.code_popup.border:set_text("bottom", hints[v.mode], "right")
@@ -1161,7 +1164,7 @@ function M.open(doc, opts)
 
 			if v.mode == "both" then
 				pcall(function()
-					h.objects_popup.border:set_text("bottom", " <CR> show below · <C-j> code · q tree ", "right")
+					h.objects_popup.border:set_text("bottom", objects_hint, "right")
 				end)
 			end
 		end
@@ -1437,12 +1440,6 @@ function M.open(doc, opts)
 
 		-- window motions do not reach between floats, so the panes take the
 		-- usual ones themselves: <C-h>/<C-l> and Vim's own <C-w>h/<C-w>l
-		code_keys.q = v.focus_tree
-		for _, key in ipairs({ "<C-h>", "<C-w>h", "<C-w><C-h>" }) do
-			code_keys[key] = v.focus_tree
-		end
-
-		code_keys.go = v.open
 		-- up to the objects, where they are above the code
 		local function focus_objects()
 			local ow = h.objects_win()
@@ -1451,13 +1448,19 @@ function M.open(doc, opts)
 			end
 		end
 
-		for _, key in ipairs({ "<C-k>", "<C-w>k", "<C-w><C-k>" }) do
-			code_keys[key] = focus_objects
-		end
-
-		-- g?, not ?: in the code ? is Vim's backward search
-		code_keys["g?"] = function()
-			v.popup = popup(h, "wayfinder: code pane", help.code, { "g?" }, help_marks(help.code))
+		for key, fn in
+			pairs(keys.map("code", {
+				tree = v.focus_tree,
+				objects = focus_objects,
+				open = v.open,
+				-- g? by default, not ?: in the code ? is Vim's backward search
+				help = function()
+					local lines, marks = keys.help("code", help.code)
+					v.popup = popup(h, "wayfinder: code pane", lines, keys.of("code", "help"), marks)
+				end,
+			}))
+		do
+			code_keys[key] = fn -- {function, description}
 		end
 
 		-- the objects pane's own keys: Enter shows an object's definition (the
@@ -1495,28 +1498,19 @@ function M.open(doc, opts)
 			end
 		end
 
-		local objects_keys = {
-			["<CR>"] = objects_enter,
-			o = objects_enter,
-			["<Tab>"] = objects_enter,
-			q = v.focus_tree,
-			["<C-h>"] = v.focus_tree,
-			["<C-w>h"] = v.focus_tree,
-			["<C-w><C-h>"] = v.focus_tree,
-			["<C-j>"] = down_to_code,
-			["<C-w>j"] = down_to_code,
-			["<C-w><C-j>"] = down_to_code,
-			O = function()
+		keys.bind(objects_buf, "objects", {
+			activate = objects_enter,
+			tree = v.focus_tree,
+			code = down_to_code,
+			mode = function()
 				v.toggle_mode()
 				v.focus_tree()
 			end,
-			["g?"] = function()
-				v.popup = popup(h, "wayfinder: objects", help.objects, { "g?" }, help_marks(help.objects))
+			help = function()
+				local lines, marks = keys.help("objects", help.objects)
+				v.popup = popup(h, "wayfinder: objects", lines, keys.of("objects", "help"), marks)
 			end,
-		}
-		for key, fn in pairs(objects_keys) do
-			vim.keymap.set("n", key, fn, { buffer = objects_buf, nowait = true, silent = true })
-		end
+		})
 
 		set_hint()
 	end
@@ -1801,7 +1795,7 @@ function M.open(doc, opts)
 			add(("%s:%d"):format(vim.fn.fnamemodify(item.loc.file, ":~:."), item.loc.line), "WayfinderDetail")
 		end
 
-		v.popup = popup(h, item.kind, lines, { "K" }, marks)
+		v.popup = popup(h, item.kind, lines, keys.of("tree", "info"), marks)
 	end
 
 	-- K on a function whose signature is not fetched yet fetches it first,
@@ -2040,8 +2034,8 @@ function M.open(doc, opts)
 	end
 
 	function v.help()
-		local text = float and help.float or help.window
-		v.popup = popup(h, "wayfinder keys", text, { "?" }, help_marks(text))
+		local lines, marks = keys.help("tree", float and help.float or help.window)
+		v.popup = popup(h, "wayfinder keys", lines, keys.of("tree", "help"), marks)
 	end
 
 	-- <CR> works like a file explorer: it opens and closes what has children
@@ -2215,49 +2209,42 @@ function M.open(doc, opts)
 		pcall(vim.cmd, 'execute "normal! \\<C-o>"')
 	end
 
-	local keys = {
-		["<CR>"] = v.activate,
-		gr = v.callers,
-		gp = v.goto_package,
-		["<C-o>"] = v.back,
-		["-"] = v.parent,
-		gd = function()
+	local actions = {
+		activate = v.activate,
+		toggle = v.toggle,
+		expand = v.expand,
+		collapse = v.collapse_or_parent,
+		expand_all = v.expand_all,
+		collapse_all = v.collapse_all,
+		parent = v.parent,
+		jump = function()
 			v.jump(false)
 		end,
-		go = function()
+		open = function()
 			if float then
 				v.open()
 			else
 				v.jump(false)
 			end
 		end,
-		p = function()
+		preview = float and v.toggle_pane or function()
 			v.jump(true)
 		end,
-		o = v.toggle,
-		["<Tab>"] = v.toggle,
-		l = v.expand,
-		h = v.collapse_or_parent,
-		L = v.expand_all,
-		H = v.collapse_all,
-		K = v.show,
-		q = v.close,
-		["?"] = v.help,
-		["/"] = v.search,
-		D = v.toggle_details,
+		package = v.goto_package,
+		back = v.back,
+		callers = v.callers,
+		info = v.show,
+		search = v.search,
+		details = v.toggle_details,
+		help = v.help,
+		close = v.close,
 	}
 	if float then
-		for _, key in ipairs({ "<C-l>", "<C-w>l", "<C-w><C-l>" }) do
-			keys[key] = v.focus_code
-		end
-
-		keys.O = v.toggle_mode
-		keys.p = v.toggle_pane
+		actions.focus_code = v.focus_code
+		actions.mode = v.toggle_mode
 	end
 
-	for key, fn in pairs(keys) do
-		vim.keymap.set("n", key, fn, { buffer = h.bufnr, nowait = true, silent = true })
-	end
+	keys.bind(h.bufnr, "tree", actions)
 
 	show_path()
 	-- only now, so a file that fails to show cannot leave the tree without keys

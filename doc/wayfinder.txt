@@ -194,8 +194,26 @@ file is saved.
       },
       split = { position = "left", size = 60 },
       sidebar = { width = 50 },
+      keys = { ... },                -- see |wayfinder-config-keys|
     }
 <
+                                                        *wayfinder-config-keys*
+keys sets the keys of wayfinder's windows, by window (`tree`, `code`,
+`objects`, `sidebar`) and action. An action takes a key, a list of keys, or
+`false` for none; a list replaces the default list. The help (`?`, `g?`) and
+the hints in the borders show the keys as they are set, and every key has a
+description, so which-key lists them. Example: >lua
+    keys = {
+      tree = { close = { "q", "<Esc>" }, search = false, help = "<F1>" },
+      sidebar = { close = "Q" },
+    }
+<
+The actions and their defaults: `require("wayfinder.keys").defaults`. In
+the tree: activate toggle expand collapse expand_all collapse_all parent
+jump open preview focus_code mode package back callers info search details
+help close. In the code pane: tree objects open help. In the objects pane:
+activate tree code mode help. In the sidebar: activate close.
+
                                                          *wayfinder-config-bin*
 bin is the name or path of `wayfinder-go`.
 

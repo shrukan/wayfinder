@@ -1263,6 +1263,47 @@ do
 	end
 end
 
+-- keys can be changed per window and action: a key, a list, or false;
+-- the help shows the keys as they are
+do
+	local keys = require("wayfinder.keys")
+	local merged = keys.merge(keys.defaults, { tree = { toggle = { "t" } } })
+	check(vim.deep_equal(merged.tree.toggle, { "t" }), "keys: a list replaces the default list")
+	check(merged.tree.activate == "<CR>", "keys: the other actions keep their defaults")
+
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/v3app/main.go")
+	wayfinder.setup({
+		bin = assert(os.getenv("WAYFINDER_BIN")),
+		keys = { tree = { close = "x", search = false, help = "<F1>" } },
+	})
+	local v = open(nil, 1)
+	if v then
+		local function mapped(key)
+			return vim.fn.maparg(key, "n", false, true).buffer == 1
+		end
+
+		check(mapped("x") and not mapped("q"), "keys: close moved to x")
+		check(not mapped("/"), "keys: search has no key")
+		check(mapped("<CR>") and mapped("gp"), "keys: the others stay")
+		check(
+			vim.fn.maparg("gp", "n", false, true).desc == "wayfinder: the package of this entry",
+			"keys: described for which-key"
+		)
+		vim.api.nvim_feedkeys(vim.keycode("<F1>"), "x", false)
+		local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+		check(text:find("\nx +close", 1) ~= nil, "keys: the help shows x for close: " .. text)
+		check(not text:find("find any entry", 1, true), "keys: no line for search")
+		vim.api.nvim_feedkeys("q", "x", false)
+		vim.api.nvim_set_current_win(v.winid())
+		vim.api.nvim_feedkeys("x", "x", false)
+		vim.wait(50)
+		check(not vim.api.nvim_buf_is_valid(v.bufnr), "keys: x closes")
+	end
+
+	wayfinder.setup({ keys = keys.defaults })
+end
+
 -- plugin and binary must speak the same protocol: an older binary (without
 -- `version`) and one of another protocol are refused, saying what to do
 do
