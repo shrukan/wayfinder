@@ -35,6 +35,7 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	listed, err := golist.List(ctx, root, true)
 	if err != nil {
 		return nil, err
@@ -52,9 +53,11 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 		if p.Module != nil && p.Module.Main {
 			doc.Module = p.Module.Path
 		}
+
 		if isFrameworkPackage(p.ImportPath) {
 			continue
 		}
+
 		for _, imp := range p.Imports {
 			if frameworkFor(imp) != nil {
 				paths = append(paths, p.ImportPath)
@@ -62,6 +65,7 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 			}
 		}
 	}
+
 	if len(paths) == 0 {
 		doc.Warnings = append(doc.Warnings, "no package imports urfave/cli or cobra")
 		return doc, nil
@@ -85,12 +89,15 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 				doc.Warnings = append(doc.Warnings, e.Error())
 			}
 		}
+
 		if p.TypesInfo == nil {
 			continue
 		}
+
 		a.fset = p.Fset
 		a.index(p)
 	}
+
 	a.attach()
 	doc.Roots = a.roots()
 	return doc, nil
@@ -173,16 +180,20 @@ func classify(t types.Type) *framework {
 		if !ok {
 			break
 		}
+
 		t = ptr.Elem()
 	}
+
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok || named.Obj().Pkg() == nil {
 		return nil
 	}
+
 	fw := frameworkFor(named.Obj().Pkg().Path())
 	if fw == nil || !fw.types[named.Obj().Name()] {
 		return nil
 	}
+
 	return fw
 }
 
@@ -192,15 +203,18 @@ func commandish(t types.Type) bool {
 	if t == nil {
 		return false
 	}
+
 	if classify(t) != nil {
 		return true
 	}
+
 	switch u := t.Underlying().(type) {
 	case *types.Slice:
 		return commandish(u.Elem())
 	case *types.Array:
 		return commandish(u.Elem())
 	}
+
 	return false
 }
 
@@ -215,6 +229,7 @@ func stringish(t types.Type) bool {
 	case *types.Array:
 		return stringish(u.Elem())
 	}
+
 	return false
 }
 
@@ -239,6 +254,7 @@ func (a *analyzer) index(p *packages.Package) {
 				if obj, ok := p.TypesInfo.Defs[d.Name].(*types.Func); ok {
 					fn = obj
 				}
+
 				if d.Body != nil {
 					a.walk(p, d.Body, fn)
 				}
@@ -271,9 +287,11 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 					}
 				}
 			}
+
 			if classify(info.TypeOf(n)) == nil && classifyFlag(info.TypeOf(n)) == nil {
 				a.fieldValues(p, n)
 			}
+
 			if fw := classify(info.TypeOf(n)); fw != nil {
 				// a literal of a command type, not of a slice of them
 				if _, isSlice := info.TypeOf(n).Underlying().(*types.Slice); !isSlice {
@@ -293,6 +311,7 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 			if callee == nil {
 				break
 			}
+
 			callee = callee.Origin()
 			sig := callee.Type().(*types.Signature)
 			if callee.Pkg() != nil && sig.Recv() == nil {
@@ -300,15 +319,18 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 					a.newSite(fw, n.Pos(), p, n)
 				}
 			}
+
 			if sig.Recv() != nil && isFlagSet(sig.Recv().Type()) {
 				a.indexPflag(p, n, callee, sig)
 			}
+
 			if sig.Recv() != nil && classify(sig.Recv().Type()) != nil && len(n.Args) == 1 &&
 				(callee.Name() == "MarkFlagRequired" || callee.Name() == "MarkPersistentFlagRequired") {
 				if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
 					a.marks = append(a.marks, mark{recv: ref{e: sel.X, p: p}, name: ref{e: n.Args[0], p: p}})
 				}
 			}
+
 			if sig.Recv() != nil {
 				if fw := classify(sig.Recv().Type()); fw != nil && fw.adder == callee.Name() {
 					if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
@@ -318,19 +340,23 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 					}
 				}
 			}
+
 			// arguments flow into the callee's parameters
 			params := sig.Params()
 			for i, arg := range n.Args {
 				if params.Len() == 0 {
 					break
 				}
+
 				pi := i
 				if pi >= params.Len() {
 					if !sig.Variadic() {
 						break
 					}
+
 					pi = params.Len() - 1
 				}
+
 				if param := params.At(pi); tracked(param.Type()) {
 					a.values[param] = append(a.values[param], ref{e: arg, p: p})
 				}
@@ -340,6 +366,7 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 			if len(n.Lhs) != len(n.Rhs) {
 				break
 			}
+
 			for i, lhs := range n.Lhs {
 				a.assign(p, lhs, ref{e: n.Rhs[i], p: p})
 			}
@@ -355,6 +382,7 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 			if fn == nil {
 				break
 			}
+
 			results := fn.Type().(*types.Signature).Results()
 			switch {
 			case len(n.Results) == results.Len():
@@ -372,6 +400,7 @@ func (a *analyzer) walk(p *packages.Package, n ast.Node, fn *types.Func) {
 				}
 			}
 		}
+
 		return true
 	})
 }
@@ -382,15 +411,18 @@ func (a *analyzer) fieldValues(p *packages.Package, lit *ast.CompositeLit) {
 	if _, ok := p.TypesInfo.TypeOf(lit).Underlying().(*types.Struct); !ok {
 		return
 	}
+
 	for _, el := range lit.Elts {
 		kv, ok := el.(*ast.KeyValueExpr)
 		if !ok {
 			continue
 		}
+
 		key, ok := kv.Key.(*ast.Ident)
 		if !ok {
 			continue
 		}
+
 		if field, ok := p.TypesInfo.Uses[key].(*types.Var); ok && field.IsField() && tracked(field.Type()) {
 			a.values[field.Origin()] = append(a.values[field.Origin()], ref{e: kv.Value, p: p})
 		}
@@ -409,6 +441,7 @@ func (a *analyzer) assign(p *packages.Package, lhs ast.Expr, value ref) {
 		if sel == nil || sel.Kind() != types.FieldVal {
 			break
 		}
+
 		if classify(sel.Recv()) != nil || classifyFlag(sel.Recv()) != nil {
 			a.sets = append(a.sets, fieldSet{recv: ref{e: lhs.X, p: p}, field: lhs.Sel.Name, value: value})
 		} else if field, ok := sel.Obj().(*types.Var); ok && tracked(field.Type()) {
@@ -426,19 +459,23 @@ func (a *analyzer) attach() {
 			s.set[fs.field] = append(s.set[fs.field], fs.value)
 		}
 	}
+
 	for _, add := range a.adds {
 		for _, s := range a.resolve(add.recv) {
 			s.added = append(s.added, add.value)
 		}
 	}
+
 	for _, s := range a.sites {
 		if s.kind != "command" {
 			continue
 		}
+
 		var refs []ref
 		for _, field := range s.fw.children {
 			refs = append(refs, s.set[field]...)
 		}
+
 		refs = append(refs, s.added...)
 
 		seen := map[int]bool{}
@@ -448,6 +485,7 @@ func (a *analyzer) attach() {
 				if len(found) == 0 && !isFieldRead(item) && !isNil(item) {
 					s.unresolved = append(s.unresolved, item)
 				}
+
 				for _, c := range found {
 					if c.kind == "command" && !seen[c.id] && c != s {
 						seen[c.id] = true
@@ -458,6 +496,7 @@ func (a *analyzer) attach() {
 			}
 		}
 	}
+
 	a.attachFlags()
 }
 
@@ -473,6 +512,7 @@ func (a *analyzer) flattenIn(r ref, seen map[any]bool, depth int) []ref {
 	if r.e == nil || depth > 12 {
 		return []ref{r}
 	}
+
 	info := r.p.TypesInfo
 	isList := func(e ast.Expr) bool {
 		_, ok := info.TypeOf(e).Underlying().(*types.Slice)
@@ -482,6 +522,7 @@ func (a *analyzer) flattenIn(r ref, seen map[any]bool, depth int) []ref {
 		if seen[key] || len(refs) == 0 {
 			return nil
 		}
+
 		seen[key] = true
 		defer delete(seen, key)
 		var out []ref
@@ -495,9 +536,11 @@ func (a *analyzer) flattenIn(r ref, seen map[any]bool, depth int) []ref {
 				for _, val := range a.values[v.v] {
 					out = append(out, a.flattenIn(val, seen, depth+1)...)
 				}
+
 				delete(seen, v.v)
 			}
 		}
+
 		return out
 	}
 	switch e := ast.Unparen(r.e).(type) {
@@ -518,6 +561,7 @@ func (a *analyzer) flattenIn(r ref, seen map[any]bool, depth int) []ref {
 			}
 		}
 	}
+
 	return a.flattenOnce(r, seen, depth, follow)
 }
 
@@ -530,8 +574,10 @@ func (a *analyzer) flattenOnce(r ref, seen map[any]bool, depth int, follow func(
 				if kv, ok := el.(*ast.KeyValueExpr); ok {
 					el = kv.Value
 				}
+
 				out = append(out, a.flattenIn(ref{e: el, p: r.p}, seen, depth+1)...)
 			}
+
 			return out
 		}
 	case *ast.CallExpr:
@@ -540,8 +586,10 @@ func (a *analyzer) flattenOnce(r ref, seen map[any]bool, depth int, follow func(
 			for _, arg := range e.Args {
 				out = append(out, a.flattenIn(ref{e: arg, p: r.p}, seen, depth+1)...)
 			}
+
 			return out
 		}
+
 		if _, isList := r.p.TypesInfo.TypeOf(e).Underlying().(*types.Slice); isList {
 			if fn := typeutil.StaticCallee(r.p.TypesInfo, e); fn != nil {
 				if rets, ok := a.returns[fn.Origin()]; ok {
@@ -551,6 +599,7 @@ func (a *analyzer) flattenOnce(r ref, seen map[any]bool, depth int, follow func(
 				}
 			}
 		}
+
 		// a call without source that passes lists through, as slices.Concat:
 		// its arguments are the items, so each that cannot be followed is
 		// reported on its own
@@ -562,10 +611,12 @@ func (a *analyzer) flattenOnce(r ref, seen map[any]bool, depth int, follow func(
 						out = append(out, a.flattenIn(ref{e: arg, p: r.p}, seen, depth+1)...)
 					}
 				}
+
 				return out
 			}
 		}
 	}
+
 	return []ref{r}
 }
 
@@ -576,10 +627,12 @@ func isFieldRead(r ref) bool {
 	if r.e == nil {
 		return false
 	}
+
 	sel, ok := ast.Unparen(r.e).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
+
 	s := r.p.TypesInfo.Selections[sel]
 	return s != nil && s.Kind() == types.FieldVal && frameworkField(s)
 }
@@ -599,6 +652,7 @@ func isBuiltin(info *types.Info, call *ast.CallExpr, name string) bool {
 	if !ok {
 		return false
 	}
+
 	b, ok := info.Uses[id].(*types.Builtin)
 	return ok && b.Name() == name
 }
@@ -608,11 +662,13 @@ func (a *analyzer) resolve(r ref) []*site {
 	if r.v != nil {
 		return a.resolveVar(r.v)
 	}
+
 	info := r.p.TypesInfo
 	e := ast.Unparen(r.e)
 	if s, ok := a.siteAt[e]; ok {
 		return []*site{s}
 	}
+
 	switch e := e.(type) {
 	case *ast.UnaryExpr:
 		if e.Op == token.AND {
@@ -629,6 +685,7 @@ func (a *analyzer) resolve(r ref) []*site {
 		for _, item := range a.flatten(ref{e: e, p: r.p}) {
 			out = append(out, a.resolve(item)...)
 		}
+
 		return out
 	case *ast.CallExpr:
 		if isBuiltin(info, e, "append") {
@@ -636,12 +693,15 @@ func (a *analyzer) resolve(r ref) []*site {
 			for _, item := range a.flatten(ref{e: e, p: r.p}) {
 				out = append(out, a.resolve(item)...)
 			}
+
 			return out
 		}
+
 		fn := typeutil.StaticCallee(info, e)
 		if fn == nil {
 			return nil
 		}
+
 		fn = fn.Origin()
 		if rets, ok := a.returns[fn]; ok {
 			return a.cached(fn, func() []*site {
@@ -649,9 +709,11 @@ func (a *analyzer) resolve(r ref) []*site {
 				for _, ret := range rets {
 					out = append(out, a.resolve(ret)...)
 				}
+
 				return out
 			})
 		}
+
 		// Without the callee's source, assume commands or flags passed in come
 		// back out, as with slices.Concat. Only a call whose result can carry
 		// them gets here at all.
@@ -662,6 +724,7 @@ func (a *analyzer) resolve(r ref) []*site {
 					out = append(out, a.resolve(ref{e: arg, p: r.p})...)
 				}
 			}
+
 			return out
 		}
 	case *ast.Ident:
@@ -676,12 +739,15 @@ func (a *analyzer) resolve(r ref) []*site {
 			if field, ok := sel.Obj().(*types.Var); ok && sel.Kind() == types.FieldVal && !frameworkField(sel) {
 				return a.resolveVar(field.Origin())
 			}
+
 			return nil
 		}
+
 		if v, ok := info.Uses[e.Sel].(*types.Var); ok {
 			return a.resolveVar(v) // a package-level variable of another package
 		}
 	}
+
 	return nil
 }
 
@@ -691,6 +757,7 @@ func (a *analyzer) resolveVar(v *types.Var) []*site {
 		for _, val := range a.values[v] {
 			out = append(out, a.resolve(val)...)
 		}
+
 		return out
 	})
 }
@@ -702,9 +769,11 @@ func (a *analyzer) cached(key any, f func() []*site) []*site {
 	if out, ok := a.memo[key]; ok {
 		return out
 	}
+
 	if a.busy[key] {
 		return nil
 	}
+
 	a.busy[key] = true
 	out := dedupe(f())
 	delete(a.busy, key)
@@ -721,6 +790,7 @@ func dedupe(in []*site) []*site {
 			out = append(out, s)
 		}
 	}
+
 	return out
 }
 
@@ -740,23 +810,28 @@ func (a *analyzer) roots() []*tree.Node {
 		if s.kind != "command" || s.isChild || s.p.Module == nil || !s.p.Module.Main {
 			continue
 		}
+
 		n := a.node(s, map[int]bool{})
 		n.Badges = append([]string{s.fw.label}, n.Badges...)
 		tops = append(tops, top{n, countCommands(n), a.fset.Position(s.pos)})
 	}
+
 	sort.SliceStable(tops, func(i, j int) bool {
 		if tops[i].size != tops[j].size {
 			return tops[i].size > tops[j].size
 		}
+
 		if tops[i].pos.Filename != tops[j].pos.Filename {
 			return tops[i].pos.Filename < tops[j].pos.Filename
 		}
+
 		return tops[i].pos.Offset < tops[j].pos.Offset
 	})
 	out := make([]*tree.Node, 0, len(tops))
 	for _, t := range tops {
 		out = append(out, t.n)
 	}
+
 	return out
 }
 
@@ -765,9 +840,11 @@ func countCommands(n *tree.Node) int {
 	if n.Kind == "command" {
 		c = 1
 	}
+
 	for _, ch := range n.Children {
 		c += countCommands(ch)
 	}
+
 	return c
 }
 
@@ -783,20 +860,24 @@ func (a *analyzer) node(s *site, path map[int]bool) *tree.Node {
 		n.Label += " ↺"
 		return n
 	}
+
 	path[s.id] = true
 	defer delete(path, s.id)
 
 	if desc, ok := a.str(s, s.fw.desc); ok {
 		n.Detail = desc
 	}
+
 	if aliases := a.strs(s, "Aliases"); len(aliases) > 0 {
 		n.Label += " (" + strings.Join(aliases, ", ") + ")"
 	}
+
 	if r, ok := last(s.set["Hidden"]); ok {
 		if tv := r.p.TypesInfo.Types[r.e]; tv.Value != nil && tv.Value.Kind() == constant.Bool && constant.BoolVal(tv.Value) {
 			n.Badges = append(n.Badges, "hidden")
 		}
 	}
+
 	if dep, ok := a.str(s, "Deprecated"); ok && dep != "" {
 		n.Badges = append(n.Badges, "deprecated")
 	}
@@ -807,13 +888,16 @@ func (a *analyzer) node(s *site, path map[int]bool) *tree.Node {
 			break
 		}
 	}
+
 	if flags := a.flagsNode(s); flags != nil {
 		n.Children = append(n.Children, flags)
 	}
+
 	n.Doc = a.commandDoc(s)
 	for _, c := range s.children {
 		n.Children = append(n.Children, a.node(c, path))
 	}
+
 	for _, r := range s.unresolved {
 		n.Children = append(n.Children, &tree.Node{
 			Label:  types.ExprString(r.e),
@@ -822,6 +906,7 @@ func (a *analyzer) node(s *site, path map[int]bool) *tree.Node {
 			Loc:    tree.At(a.fset, r.e.Pos()),
 		})
 	}
+
 	return n
 }
 
@@ -832,10 +917,12 @@ func (a *analyzer) name(s *site) string {
 	if !ok {
 		return "(unnamed)"
 	}
+
 	vals, ok := a.strValues(r, 0)
 	if !ok {
 		return types.ExprString(r.e)
 	}
+
 	if s.fw.nameIsUse {
 		for i, v := range vals {
 			if j := strings.IndexByte(v, ' '); j >= 0 {
@@ -843,9 +930,11 @@ func (a *analyzer) name(s *site) string {
 			}
 		}
 	}
+
 	if name := oneOf(vals); name != "" {
 		return name
 	}
+
 	return "(unnamed)"
 }
 
@@ -854,9 +943,11 @@ func (a *analyzer) str(s *site, field string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+
 	if vals, ok := a.strValues(r, 0); ok {
 		return oneOf(vals), true
 	}
+
 	return types.ExprString(r.e), true
 }
 
@@ -866,6 +957,7 @@ func oneOf(vals []string) string {
 	if len(vals) == 1 {
 		return vals[0]
 	}
+
 	return "{" + strings.Join(vals, ", ") + "}"
 }
 
@@ -880,13 +972,16 @@ func (a *analyzer) strValues(r ref, depth int) ([]string, bool) {
 	if depth > 8 {
 		return nil, false
 	}
+
 	if r.v != nil {
 		return a.varStrValues(r.v, depth)
 	}
+
 	info := r.p.TypesInfo
 	if tv := info.Types[r.e]; tv.Value != nil && tv.Value.Kind() == constant.String {
 		return []string{constant.StringVal(tv.Value)}, true
 	}
+
 	switch e := ast.Unparen(r.e).(type) {
 	case *ast.Ident:
 		if v, ok := info.Uses[e].(*types.Var); ok {
@@ -902,42 +997,51 @@ func (a *analyzer) strValues(r ref, depth int) ([]string, bool) {
 		if e.Op != token.ADD {
 			break
 		}
+
 		left, ok1 := a.strValues(ref{e: e.X, p: r.p}, depth+1)
 		right, ok2 := a.strValues(ref{e: e.Y, p: r.p}, depth+1)
 		if !ok1 || !ok2 || len(left)*len(right) > maxValues {
 			break
 		}
+
 		var out []string
 		for _, l := range left {
 			for _, rr := range right {
 				out = append(out, l+rr)
 			}
 		}
+
 		return uniq(out), true
 	case *ast.IndexExpr:
 		idx := info.Types[e.Index]
 		if idx.Value == nil || idx.Value.Kind() != constant.Int {
 			break
 		}
+
 		i, ok := constant.Int64Val(idx.Value)
 		if !ok {
 			break
 		}
+
 		var out []string
 		for _, lit := range a.literals(ref{e: e.X, p: r.p}, depth+1) {
 			if int(i) >= len(lit.e.(*ast.CompositeLit).Elts) {
 				return nil, false
 			}
+
 			vals, ok := a.strValues(ref{e: lit.e.(*ast.CompositeLit).Elts[i], p: lit.p}, depth+1)
 			if !ok {
 				return nil, false
 			}
+
 			out = append(out, vals...)
 		}
+
 		if len(out) > 0 {
 			return uniq(out), true
 		}
 	}
+
 	return nil, false
 }
 
@@ -945,18 +1049,22 @@ func (a *analyzer) varStrValues(v *types.Var, depth int) ([]string, bool) {
 	if b, ok := a.bind[v]; ok {
 		return a.strValues(b, depth+1)
 	}
+
 	refs := a.values[v]
 	if len(refs) == 0 {
 		return nil, false
 	}
+
 	var out []string
 	for _, val := range refs {
 		vals, ok := a.strValues(val, depth+1)
 		if !ok {
 			return nil, false
 		}
+
 		out = append(out, vals...)
 	}
+
 	out = uniq(out)
 	return out, len(out) <= maxValues
 }
@@ -967,6 +1075,7 @@ func (a *analyzer) literals(r ref, depth int) []ref {
 	if depth > 8 {
 		return nil
 	}
+
 	info := r.p.TypesInfo
 	switch e := ast.Unparen(r.e).(type) {
 	case *ast.CompositeLit:
@@ -978,14 +1087,17 @@ func (a *analyzer) literals(r ref, depth int) []ref {
 		} else if sel := e.(*ast.SelectorExpr); info.Selections[sel] == nil {
 			v, _ = info.Uses[sel.Sel].(*types.Var)
 		}
+
 		var out []ref
 		if v != nil {
 			for _, val := range a.values[v] {
 				out = append(out, a.literals(val, depth+1)...)
 			}
 		}
+
 		return out
 	}
+
 	return nil
 }
 
@@ -998,6 +1110,7 @@ func uniq(in []string) []string {
 			out = append(out, s)
 		}
 	}
+
 	return out
 }
 
@@ -1006,16 +1119,19 @@ func (a *analyzer) strs(s *site, field string) []string {
 	if !ok {
 		return nil
 	}
+
 	lit, ok := ast.Unparen(r.e).(*ast.CompositeLit)
 	if !ok {
 		return nil
 	}
+
 	var out []string
 	for _, el := range lit.Elts {
 		if tv := r.p.TypesInfo.Types[el]; tv.Value != nil && tv.Value.Kind() == constant.String {
 			out = append(out, constant.StringVal(tv.Value))
 		}
 	}
+
 	return out
 }
 
@@ -1046,6 +1162,7 @@ func (a *analyzer) handler(r ref) *tree.Node {
 			n.Loc = tree.At(a.fset, fn.Pos())
 		}
 	}
+
 	return n
 }
 
@@ -1059,9 +1176,11 @@ func funcOf(info *types.Info, e ast.Expr) *types.Func {
 			fn, _ := sel.Obj().(*types.Func)
 			return fn
 		}
+
 		fn, _ := info.Uses[e.Sel].(*types.Func)
 		return fn
 	}
+
 	return nil
 }
 
@@ -1071,6 +1190,7 @@ func soleCall(lit *ast.FuncLit) *ast.CallExpr {
 	if len(lit.Body.List) != 1 {
 		return nil
 	}
+
 	switch st := lit.Body.List[0].(type) {
 	case *ast.ReturnStmt:
 		if len(st.Results) == 1 {
@@ -1081,6 +1201,7 @@ func soleCall(lit *ast.FuncLit) *ast.CallExpr {
 		call, _ := ast.Unparen(st.X).(*ast.CallExpr)
 		return call
 	}
+
 	return nil
 }
 
@@ -1089,9 +1210,11 @@ func qualified(fn *types.Func) string {
 	if recv := sig.Recv(); recv != nil {
 		return "(" + types.TypeString(recv.Type(), types.RelativeTo(fn.Pkg())) + ")." + fn.Name()
 	}
+
 	if fn.Pkg() != nil {
 		return fn.Pkg().Name() + "." + fn.Name()
 	}
+
 	return fn.Name()
 }
 
@@ -1099,5 +1222,6 @@ func last(rs []ref) (ref, bool) {
 	if len(rs) == 0 {
 		return ref{}, false
 	}
+
 	return rs[len(rs)-1], true
 }

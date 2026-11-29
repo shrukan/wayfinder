@@ -19,18 +19,23 @@ func render(b *strings.Builder, n *tree.Node, depth int) {
 	if n.Sig != "" {
 		fmt.Fprintf(b, "%s", n.Sig)
 	}
+
 	if n.Detail != "" {
 		fmt.Fprintf(b, " — %s", n.Detail)
 	}
+
 	if len(n.Badges) > 0 {
 		fmt.Fprintf(b, " [%s]", strings.Join(n.Badges, ", "))
 	}
+
 	if n.Interface {
 		b.WriteString(" {interface}")
 	}
+
 	if n.Loc != nil {
 		fmt.Fprintf(b, " @%s:%d", filepath.Base(n.Loc.File), n.Loc.Line)
 	}
+
 	b.WriteString("\n")
 	for _, c := range n.Children {
 		render(b, c, depth+1)
@@ -43,13 +48,16 @@ func load(t *testing.T, target string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(doc.Warnings) > 0 {
 		t.Errorf("warnings: %v", doc.Warnings)
 	}
+
 	var b strings.Builder
 	for _, r := range doc.Roots {
 		render(&b, r, 0)
 	}
+
 	return b.String()
 }
 
@@ -62,10 +70,12 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	want, err := os.ReadFile(golden)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got != string(want) {
 		t.Errorf("got:\n%s", got)
 	}
@@ -77,6 +87,7 @@ func TestByDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if doc.Roots[0].Label != "cache" {
 		t.Errorf("got %q, want cache", doc.Roots[0].Label)
 	}
@@ -126,6 +137,7 @@ func Logic(a, b, c, d bool) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want := map[string]int{"SumOfPrimes": 7, "GetWords": 1, "Logic": 2}
 	for _, decl := range f.Decls {
 		fd := decl.(*ast.FuncDecl)

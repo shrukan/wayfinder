@@ -29,6 +29,7 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	g := Build(listed)
 
 	if g.Module != "example.com/app" {
@@ -70,6 +71,7 @@ func TestLoad(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -82,9 +84,11 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(g.Packages) != 2 {
 		t.Fatalf("got %d packages, want 2: %+v", len(g.Packages), g.Packages)
 	}
+
 	lib := g.Packages[1]
 	if lib.Path != "example.com/m/lib" || !reflect.DeepEqual(lib.Importers, []string{"example.com/m"}) {
 		t.Errorf("lib = %+v", lib)

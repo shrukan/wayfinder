@@ -21,6 +21,7 @@ local function enclosing(buf, row, col)
 	if not ok or not parser then
 		return row + 1, nil
 	end
+
 	parser:parse()
 	local node = vim.treesitter.get_node({ bufnr = buf, pos = { row, col }, ignore_injections = true })
 	while node do
@@ -30,10 +31,13 @@ local function enclosing(buf, row, col)
 			if not name then
 				return nil
 			end
+
 			return name:range() + 1, vim.treesitter.get_node_text(name, buf)
 		end
+
 		node = node:parent()
 	end
+
 	return nil
 end
 
@@ -43,16 +47,19 @@ local function render(title, items, note)
 	if not valid() then
 		return
 	end
+
 	s.ids.n = 0
 	s.tree:set_nodes(require("wayfinder.tree").build(items, s.ids))
 	for _, n in ipairs(s.tree:get_nodes()) do
 		n:expand()
 	end
+
 	s.tree:render()
 	local bar = "%#WayfinderObjects# " .. title:gsub("%%", "%%%%")
 	if note then
 		bar = bar .. " %#WayfinderBadge#[" .. note .. "]"
 	end
+
 	vim.wo[s.win].winbar = bar
 end
 
@@ -60,6 +67,7 @@ local function show(f, name, note)
 	if f.error then
 		return render(name or "objects", { { label = f.error, kind = "unresolved" } }, note)
 	end
+
 	local objects = f.objects or { label = "objects (0)", children = {} }
 	render(("%s · %s"):format(f.name or name or "?", objects.label), objects.children or {}, note)
 end
@@ -70,11 +78,13 @@ function M.update()
 	if not valid() then
 		return
 	end
+
 	local win = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_get_current_buf()
 	if win == s.win or vim.bo[buf].filetype ~= "go" then
 		return
 	end
+
 	s.source_win = win
 	local file = vim.api.nvim_buf_get_name(buf)
 	local cursor = vim.api.nvim_win_get_cursor(win)
@@ -82,12 +92,14 @@ function M.update()
 	if not line then
 		return -- between functions: the last one stays
 	end
+
 	-- the CLI reads the file from disk; until it is saved, lines may differ
 	local note = vim.bo[buf].modified and "unsaved: as on disk" or nil
 	local key = file .. ":" .. line .. ":" .. tostring(note)
 	if key == s.key then
 		return
 	end
+
 	s.key = key
 	local funcs = require("wayfinder.funcs")
 	local loc = { file = file, line = line }
@@ -95,6 +107,7 @@ function M.update()
 	if f then
 		return show(f, name, note)
 	end
+
 	render(name or "objects", { { label = "loading…", kind = "outside" } }, note)
 	local wf = require("wayfinder")
 	local root = vim.fs.root(buf, "go.mod") or vim.fs.dirname(file)
@@ -102,9 +115,11 @@ function M.update()
 		if s.key ~= key then
 			return -- the cursor has moved on
 		end
+
 		if err then
 			return render(name or "objects", { { label = err, kind = "unresolved" } }, note)
 		end
+
 		show(funcs.get(loc) or { error = "nothing known about this function" }, name, note)
 	end)
 end
@@ -116,27 +131,33 @@ local function enter()
 	if not node then
 		return
 	end
+
 	if #node:get_child_ids() > 0 then
 		if node:is_expanded() then
 			node:collapse()
 		else
 			node:expand()
 		end
+
 		return s.tree:render()
 	end
+
 	local loc = node.item.loc
 	if not loc then
 		return
 	end
+
 	local win = s.source_win
 	if not (win and vim.api.nvim_win_is_valid(win)) then
 		vim.cmd("wincmd p")
 		win = vim.api.nvim_get_current_win()
 	end
+
 	vim.api.nvim_set_current_win(win)
 	if vim.api.nvim_buf_get_name(0) ~= loc.file then
 		vim.cmd.edit(vim.fn.fnameescape(loc.file))
 	end
+
 	pcall(vim.api.nvim_win_set_cursor, win, { loc.line, math.max((loc.col or 1) - 1, 0) })
 	vim.cmd("normal! zz")
 end
@@ -145,13 +166,16 @@ function M.close()
 	if s.group then
 		pcall(vim.api.nvim_del_augroup_by_id, s.group)
 	end
+
 	if s.timer then
 		s.timer:stop()
 		s.timer:close()
 	end
+
 	if valid() then
 		vim.api.nvim_win_close(s.win, true)
 	end
+
 	s = {}
 end
 
@@ -160,6 +184,7 @@ function M.open(opts)
 	if valid() then
 		return
 	end
+
 	opts = opts or {}
 	local back = vim.api.nvim_get_current_win()
 	vim.cmd("botright vsplit")
@@ -173,6 +198,7 @@ function M.open(opts)
 	for k, v in pairs(require("wayfinder.tree").win_opts) do
 		vim.wo[s.win][0][k] = v
 	end
+
 	vim.wo[s.win].winfixwidth = true
 	s.ids = { n = 0 }
 	s.tree = NuiTree({
@@ -188,6 +214,7 @@ function M.open(opts)
 	for _, key in ipairs({ "<CR>", "o", "<Tab>" }) do
 		vim.keymap.set("n", key, enter, { buffer = s.buf, nowait = true, silent = true })
 	end
+
 	vim.keymap.set("n", "q", M.close, { buffer = s.buf, nowait = true, silent = true })
 	render("objects", { { label = "move into a Go function", kind = "outside" } })
 
@@ -223,6 +250,7 @@ function M.open(opts)
 	if vim.api.nvim_win_is_valid(back) then
 		vim.api.nvim_set_current_win(back)
 	end
+
 	M.update()
 end
 
@@ -230,6 +258,7 @@ function M.toggle(opts)
 	if valid() then
 		return M.close()
 	end
+
 	M.open(opts)
 end
 

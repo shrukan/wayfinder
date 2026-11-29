@@ -38,15 +38,18 @@ func Load(ctx context.Context, dir, target string) (*tree.Doc, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	g, err := pkggraph.Load(ctx, root)
 	if err != nil {
 		return nil, err
 	}
+
 	p := find(g, dir, target)
 	if p == nil {
 		if target == "" {
 			target = dir
 		}
+
 		return nil, fmt.Errorf("no package of %s at %s", g.Module, target)
 	}
 
@@ -62,6 +65,7 @@ func Load(ctx context.Context, dir, target string) (*tree.Doc, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load packages: %w", err)
 	}
+
 	out := &tree.Doc{View: "pkg", Module: g.Module, Roots: []*tree.Node{}}
 	var target_ *packages.Package
 	var others []*packages.Package
@@ -69,12 +73,14 @@ func Load(ctx context.Context, dir, target string) (*tree.Doc, error) {
 		for _, e := range lp.Errors {
 			out.Warnings = append(out.Warnings, e.Error())
 		}
+
 		if lp.PkgPath == p.Path {
 			target_ = lp
 		} else {
 			others = append(others, lp)
 		}
 	}
+
 	if target_ == nil || target_.Types == nil || len(target_.Syntax) == 0 {
 		return nil, fmt.Errorf("could not load %s", p.Path)
 	}
@@ -96,17 +102,20 @@ func find(g *pkggraph.Graph, dir, target string) *pkggraph.Package {
 			dirs = append(dirs, abs)
 		}
 	}
+
 	for i := range g.Packages {
 		p := &g.Packages[i]
 		if target != "" && (p.Path == target || p.Path == g.Module+"/"+strings.TrimPrefix(target, "./")) {
 			return p
 		}
+
 		for _, d := range dirs {
 			if p.Dir == d {
 				return p
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -131,27 +140,32 @@ func countUses(target *types.Package, others []*packages.Package) map[types.Obje
 		if op.TypesInfo == nil {
 			continue
 		}
+
 		for _, f := range op.Syntax {
 			for _, decl := range f.Decls {
 				fn := ""
 				if fd, ok := decl.(*ast.FuncDecl); ok {
 					fn = fnName(fd)
 				}
+
 				ast.Inspect(decl, func(n ast.Node) bool {
 					id, ok := n.(*ast.Ident)
 					if !ok {
 						return true
 					}
+
 					obj := op.TypesInfo.Uses[id]
 					if obj == nil || obj.Pkg() != target {
 						return true
 					}
+
 					obj = origin(obj)
 					u := uses[obj]
 					if u == nil {
 						u = &use{pkgs: map[string]bool{}}
 						uses[obj] = u
 					}
+
 					u.n++
 					u.pkgs[op.PkgPath] = true
 					u.sites = append(u.sites, site{pkg: op.Types.Name(), fn: fn, pos: op.Fset.Position(id.Pos())})
@@ -160,6 +174,7 @@ func countUses(target *types.Package, others []*packages.Package) map[types.Obje
 			}
 		}
 	}
+
 	return uses
 }
 
@@ -171,6 +186,7 @@ func origin(obj types.Object) types.Object {
 	case *types.Var:
 		return o.Origin()
 	}
+
 	return obj
 }
 
@@ -191,6 +207,7 @@ func (d *describer) q(p *types.Package) string {
 	if p == d.p.Types {
 		return ""
 	}
+
 	return p.Name()
 }
 
@@ -198,6 +215,7 @@ func (d *describer) used(obj types.Object) int {
 	if u := d.uses[obj]; u != nil {
 		return u.n
 	}
+
 	return 0
 }
 
@@ -207,6 +225,7 @@ func (d *describer) usesBadge(obj types.Object) []string {
 	if u == nil {
 		return []string{"not used outside"}
 	}
+
 	d.badged += u.n
 	return []string{fmt.Sprintf("used ×%d in %d pkg%s", u.n, len(u.pkgs), plural(len(u.pkgs)))}
 }
@@ -215,6 +234,7 @@ func (d *describer) rel(path string) string {
 	if path == d.graph.Module {
 		return path
 	}
+
 	return strings.TrimPrefix(path, d.graph.Module+"/")
 }
 
@@ -240,6 +260,7 @@ func (d *describer) describe(p *pkggraph.Package) *tree.Node {
 	if dp.Doc != "" {
 		root.Detail = dp.Synopsis(dp.Doc)
 	}
+
 	// where the package is introduced: the file with its doc comment
 	for _, f := range files {
 		if root.Loc == nil || f.Doc != nil {
@@ -258,11 +279,13 @@ func (d *describer) describe(p *pkggraph.Package) *tree.Node {
 			typeNodes, typeUse = append(typeNodes, n), append(typeUse, used)
 		}
 	}
+
 	for _, v := range dp.Vars {
 		for _, n := range d.valueNodes(v, "var") {
 			varNodes, varUse = append(varNodes, n.node), append(varUse, n.used)
 		}
 	}
+
 	for _, v := range dp.Consts {
 		for _, n := range d.valueNodes(v, "const") {
 			constNodes, constUse = append(constNodes, n.node), append(constUse, n.used)
@@ -273,21 +296,25 @@ func (d *describer) describe(p *pkggraph.Package) *tree.Node {
 		if len(ns) == 0 {
 			return
 		}
+
 		// the most used first: where a reader starts
 		idx := make([]int, len(ns))
 		for i := range idx {
 			idx[i] = i
 		}
+
 		sort.SliceStable(idx, func(a, b int) bool {
 			if used[idx[a]] != used[idx[b]] {
 				return used[idx[a]] > used[idx[b]]
 			}
+
 			return ns[idx[a]].Label < ns[idx[b]].Label
 		})
 		sorted := make([]*tree.Node, len(ns))
 		for i, j := range idx {
 			sorted[i] = ns[j]
 		}
+
 		root.Children = append(root.Children, &tree.Node{
 			Label:    fmt.Sprintf("%s (%d)", label, len(ns)),
 			Kind:     "group",
@@ -304,6 +331,7 @@ func (d *describer) describe(p *pkggraph.Package) *tree.Node {
 			Label: fmt.Sprintf("state (%d)", len(stateNodes)), Kind: "group", Children: stateNodes,
 		})
 	}
+
 	root.Children = append(root.Children, &tree.Node{
 		Label: fmt.Sprintf("files (%d)", len(fileNodes)), Kind: "group", Children: fileNodes,
 	})
@@ -317,10 +345,12 @@ func (d *describer) packages(root *tree.Node, label string, paths []string) {
 	if len(paths) == 0 {
 		return
 	}
+
 	byPath := map[string]*pkggraph.Package{}
 	for i := range d.graph.Packages {
 		byPath[d.graph.Packages[i].Path] = &d.graph.Packages[i]
 	}
+
 	g := &tree.Node{Label: fmt.Sprintf("%s (%d)", label, len(paths)), Kind: "group"}
 	for _, path := range paths {
 		// opens in place into its own view: the import graph, walked
@@ -330,10 +360,13 @@ func (d *describer) packages(root *tree.Node, label string, paths []string) {
 			if len(p.Files) > 0 {
 				n.Loc = &tree.Loc{File: p.Files[0], Line: 1, Col: 1}
 			}
+
 			n.Badges = []string{fmt.Sprintf("imported by %d", len(p.Importers))}
 		}
+
 		g.Children = append(g.Children, n)
 	}
+
 	root.Children = append(root.Children, g)
 }
 
@@ -343,10 +376,12 @@ func (d *describer) funcNode(f *doc.Func, kind string) (*tree.Node, int) {
 	if obj == nil {
 		return n, 0
 	}
+
 	n.Sig = funcs.Short(obj.Type().(*types.Signature))
 	if f.Doc != "" {
-		n.Detail = doc.Synopsis(f.Doc)
+		n.Detail = synopsis(f.Doc)
 	}
+
 	n.Badges = d.usesBadge(obj)
 	return n, d.used(obj)
 }
@@ -358,13 +393,16 @@ func (d *describer) typeNode(t *doc.Type) (*tree.Node, int) {
 			spec = ts
 		}
 	}
+
 	if spec == nil {
 		return nil, 0
 	}
+
 	tn, _ := d.p.TypesInfo.Defs[spec.Name].(*types.TypeName)
 	if tn == nil {
 		return nil, 0
 	}
+
 	// ranked by how much it is used with all it has: a type reached
 	// through its constructor is used as much as one named outright
 	d.badged = 0
@@ -380,6 +418,7 @@ func (d *describer) typeNode(t *doc.Type) (*tree.Node, int) {
 	if sites := d.sitesNode(tn); sites != nil {
 		n.Children = append(n.Children, sites)
 	}
+
 	switch u := tn.Type().Underlying().(type) {
 	case *types.Struct:
 		if st, ok := spec.Type.(*ast.StructType); ok {
@@ -397,28 +436,34 @@ func (d *describer) typeNode(t *doc.Type) (*tree.Node, int) {
 			n.Children = append(n.Children, d.interfaceMethods(it)...)
 		}
 	}
+
 	for _, v := range t.Consts {
 		for _, vn := range d.valueNodes(v, "const") {
 			n.Children = append(n.Children, vn.node)
 		}
 	}
+
 	for _, v := range t.Vars {
 		for _, vn := range d.valueNodes(v, "var") {
 			n.Children = append(n.Children, vn.node)
 		}
 	}
+
 	for _, f := range t.Funcs {
 		fn, _ := d.funcNode(f, "func")
 		fn.Badges = append([]string{"constructor"}, fn.Badges...)
 		n.Children = append(n.Children, fn)
 	}
+
 	for _, f := range t.Methods {
 		if f.Level > 0 {
 			continue // promoted from an embedded type: listed there
 		}
+
 		fn, _ := d.funcNode(f, "method")
 		n.Children = append(n.Children, fn)
 	}
+
 	return n, d.badged
 }
 
@@ -433,13 +478,16 @@ func (d *describer) fields(st *types.Struct, syntax *ast.StructType) []*tree.Nod
 		} else if f.Comment != nil {
 			text = f.Comment.Text()
 		}
+
 		if len(f.Names) == 0 {
 			docs[f.Type.Pos()] = text
 		}
+
 		for _, name := range f.Names {
 			docs[name.Pos()] = text
 		}
 	}
+
 	var out []*tree.Node
 	for i := 0; i < st.NumFields(); i++ {
 		f := st.Field(i)
@@ -453,14 +501,18 @@ func (d *describer) fields(st *types.Struct, syntax *ast.StructType) []*tree.Nod
 		if f.Embedded() {
 			n.Badges = append(n.Badges, "embedded")
 		}
+
 		if tag := st.Tag(i); tag != "" {
 			n.Badges = append(n.Badges, "`"+string(reflect.StructTag(tag))+"`")
 		}
+
 		if f.Exported() {
 			n.Badges = append(n.Badges, d.usesBadge(f)...)
 		}
+
 		out = append(out, n)
 	}
+
 	return out
 }
 
@@ -472,12 +524,14 @@ func (d *describer) interfaceMethods(it *ast.InterfaceType) []*tree.Node {
 			if obj == nil || !obj.Exported() {
 				continue
 			}
+
 			text := ""
 			if m.Doc != nil {
 				text = m.Doc.Text()
 			} else if m.Comment != nil {
 				text = m.Comment.Text()
 			}
+
 			n := &tree.Node{
 				Label:     name.Name,
 				Kind:      "method",
@@ -488,11 +542,13 @@ func (d *describer) interfaceMethods(it *ast.InterfaceType) []*tree.Node {
 				Badges:    d.usesBadge(obj),
 			}
 			if text != "" {
-				n.Detail = doc.Synopsis(text)
+				n.Detail = synopsis(text)
 			}
+
 			out = append(out, n)
 		}
 	}
+
 	return out
 }
 
@@ -510,6 +566,7 @@ func (d *describer) valueNodes(v *doc.Value, kind string) []valueNode {
 		if !ok {
 			continue
 		}
+
 		text := ""
 		if spec.Doc != nil {
 			text = spec.Doc.Text()
@@ -518,14 +575,17 @@ func (d *describer) valueNodes(v *doc.Value, kind string) []valueNode {
 		} else if len(v.Decl.Specs) == 1 || v.Doc != "" {
 			text = v.Doc
 		}
+
 		for i, name := range spec.Names {
 			if !name.IsExported() {
 				continue
 			}
+
 			obj := d.p.TypesInfo.Defs[name]
 			if obj == nil {
 				continue
 			}
+
 			n := &tree.Node{
 				Label:  name.Name,
 				Kind:   kind,
@@ -536,10 +596,12 @@ func (d *describer) valueNodes(v *doc.Value, kind string) []valueNode {
 			if value := d.value(obj, spec, i); value != "" {
 				n.Badges = append(n.Badges, "= "+value)
 			}
+
 			n.Badges = append(n.Badges, d.usesBadge(obj)...)
 			out = append(out, valueNode{n, d.used(obj)})
 		}
 	}
+
 	return out
 }
 
@@ -550,11 +612,14 @@ func (d *describer) value(obj types.Object, spec *ast.ValueSpec, i int) string {
 		if s, err := strconv.Unquote(v); err == nil {
 			v = strconv.Quote(s)
 		}
+
 		return shorten(v, 40)
 	}
+
 	if len(spec.Values) == len(spec.Names) {
 		return shorten(types.ExprString(spec.Values[i]), 40)
 	}
+
 	return ""
 }
 
@@ -562,6 +627,7 @@ func shorten(s string, max int) string {
 	if r := []rune(s); len(r) > max {
 		return string(r[:max-1]) + "…"
 	}
+
 	return s
 }
 
@@ -569,5 +635,13 @@ func plural(n int) string {
 	if n == 1 {
 		return ""
 	}
+
 	return "s"
+}
+
+// synopsis is the first sentence of a doc comment, as godoc shows it.
+func synopsis(text string) string {
+	var p doc.Package
+
+	return p.Synopsis(text)
 }

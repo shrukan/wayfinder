@@ -70,6 +70,7 @@ func frameworkFor(pkgPath string) *framework {
 			return f
 		}
 	}
+
 	return nil
 }
 
@@ -81,5 +82,6 @@ func isFrameworkPackage(path string) bool {
 			return true
 		}
 	}
+
 	return false
 }

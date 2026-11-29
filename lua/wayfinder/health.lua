@@ -45,11 +45,13 @@ function M.check()
 	else
 		health.warn("gopls not found: no call tree, callers, implementations or flow")
 	end
+
 	if pcall(require, "telescope.pickers") then
 		health.ok("telescope.nvim: / and the package picker with a preview")
 	else
 		health.info("telescope.nvim not found: / and the package picker use vim.ui.select")
 	end
+
 	local has_go = pcall(vim.treesitter.get_string_parser, "package x", "go")
 		and pcall(vim.treesitter.query.get, "go", "highlights")
 	if has_go then
@@ -57,6 +59,7 @@ function M.check()
 	else
 		health.info("no Go treesitter grammar: objects and signatures use wayfinder's own colours")
 	end
+
 	health.info("icons need a Nerd Font in the terminal")
 end
 

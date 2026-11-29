@@ -25,6 +25,7 @@ function M.run(bin, args, root, cb)
 	for i = 2, #args do
 		cmd[#cmd + 1] = args[i]
 	end
+
 	local key = table.concat(cmd, "\0")
 	if cache[key] then
 		local doc = cache[key]
@@ -32,6 +33,7 @@ function M.run(bin, args, root, cb)
 			cb(doc)
 		end)
 	end
+
 	vim.system(
 		cmd,
 		{ text = true },
@@ -40,10 +42,12 @@ function M.run(bin, args, root, cb)
 				local err = vim.trim(res.stderr or "")
 				return cb(nil, err ~= "" and err or ("exited with " .. res.code))
 			end
+
 			local ok, doc = pcall(vim.json.decode, res.stdout, { luanil = { object = true, array = true } })
 			if not ok then
 				return cb(nil, "could not read the CLI's output: " .. doc)
 			end
+
 			cache[key] = doc
 			cb(doc)
 		end)
@@ -57,6 +61,7 @@ function M.children(doc)
 	if #roots == 1 and roots[1].kind == "package" then
 		return roots[1].children or {}, roots[1]
 	end
+
 	return roots, nil
 end
 

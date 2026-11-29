@@ -46,6 +46,7 @@ func At(fset *token.FileSet, pos token.Pos) *Loc {
 	if !pos.IsValid() {
 		return nil
 	}
+
 	p := fset.Position(pos)
 	return &Loc{File: p.Filename, Line: p.Line, Col: p.Column}
 }

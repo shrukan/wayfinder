@@ -94,6 +94,7 @@ local function set_highlights()
 	for group, target in pairs(links) do
 		vim.api.nvim_set_hl(0, group, { link = target, default = true })
 	end
+
 	-- a command's name is what the tree is about: the colorscheme's function
 	-- colour, in bold (a link cannot add bold, so it is copied)
 	local fn = vim.api.nvim_get_hl(0, { name = "Function", link = false })
@@ -115,6 +116,7 @@ local function set_highlights()
 		})
 	end
 end
+
 set_highlights()
 vim.api.nvim_create_autocmd("ColorScheme", {
 	group = vim.api.nvim_create_augroup("wayfinder_highlights", { clear = true }),
@@ -237,6 +239,7 @@ local function build(items, ids)
 		local kids = #children > 0 and children or (lazy and {} or nil)
 		out[#out + 1] = NuiTree.Node({ id = id, item = item, lazy = lazy, parent_pkg = ids.pkg }, kids)
 	end
+
 	return out
 end
 
@@ -271,8 +274,10 @@ local function synopsis(node)
 		if #doc == 0 and loc and documented[node.item.kind] and node.item.kind ~= "funcval" then
 			doc = godoc.trailing(loc.file, loc.line)
 		end
+
 		node.synopsis = godoc.synopsis(doc) or false
 	end
+
 	return node.synopsis or nil
 end
 
@@ -287,11 +292,13 @@ local function parse_go(prefix, text, suffix)
 	if not ok or not parser then
 		return nil
 	end
+
 	local ok_parse, trees = pcall(parser.parse, parser)
 	local ok_query, query = pcall(vim.treesitter.query.get, "go", "highlights")
 	if not ok_parse or not ok_query or not query then
 		return nil
 	end
+
 	local spans = {}
 	for id, node in query:iter_captures(trees[1]:root(), source, 0, -1) do
 		local sr, sc, er, ec = node:range()
@@ -300,6 +307,7 @@ local function parse_go(prefix, text, suffix)
 			spans[#spans + 1] = { sc, ec, "@" .. query.captures[id] .. ".go" }
 		end
 	end
+
 	return spans
 end
 
@@ -311,15 +319,18 @@ local function go_segments(prefix, text, suffix, fallback, override)
 	if not spans then
 		return { { text, fallback } }
 	end
+
 	table.sort(spans, function(a, b)
 		return (a[2] - a[1]) > (b[2] - b[1])
 	end)
+
 	local hl = {}
 	for _, sp in ipairs(spans) do
 		for i = sp[1] + 1, sp[2] do
 			hl[i] = sp[3]
 		end
 	end
+
 	if override then
 		local last = text:match("()[%w_]+%)?$")
 		if last then
@@ -330,6 +341,7 @@ local function go_segments(prefix, text, suffix, fallback, override)
 			end
 		end
 	end
+
 	local segs, start = {}, 1
 	for i = 2, #text + 1 do
 		if i > #text or hl[i] ~= hl[start] then
@@ -339,6 +351,7 @@ local function go_segments(prefix, text, suffix, fallback, override)
 			start = i
 		end
 	end
+
 	return segs
 end
 
@@ -370,6 +383,7 @@ local function render_line(node, compact, bare)
 	if not bare and node:get_depth() > 1 then
 		line:append(string.rep("│ ", node:get_depth() - 1), "WayfinderGuide")
 	end
+
 	if bare then
 		line:append(" ")
 	elseif expandable(node) then
@@ -378,6 +392,7 @@ local function render_line(node, compact, bare)
 	else
 		line:append("  ")
 	end
+
 	local hl = kind_hl(item.kind)
 	if item.kind == "handler" then
 		-- what a command runs, read as part of the command above it
@@ -390,17 +405,21 @@ local function render_line(node, compact, bare)
 			if item.kind == "result" then
 				ctx = item.label:find(" ") and { "func _() (", ") {}" } or { "func _() ", " {}" }
 			end
+
 			node.segs = go_segments(ctx[1], item.label, ctx[2], hl, ctx[3])
 		end
+
 		append_segments(line, node.segs)
 	else
 		line:append((M.icons[item.kind] or "•") .. " " .. item.label, hl)
 	end
+
 	-- where a command lives: on a root, and where it moves to another
 	-- package, unless the package is named as the command is
 	if item.pkg and item.pkg ~= node.parent_pkg and item.pkg ~= item.label:match("^%S+") then
 		line:append(" · " .. item.pkg, "WayfinderWhere")
 	end
+
 	if item.sig and not compact then
 		-- the types it takes and returns, to scan a list of calls by, in the
 		-- colours they have in the code
@@ -408,12 +427,15 @@ local function render_line(node, compact, bare)
 			node.sig_text = item.sig
 			node.sig_segs = go_segments("func _", item.sig, " {}", "WayfinderSig")
 		end
+
 		append_segments(line, node.sig_segs)
 	end
+
 	for _, badge in ipairs(item.badges or {}) do
 		-- where a flag's value may also come from stands out: $ENV
 		line:append(" [" .. badge .. "]", badge:sub(1, 1) == "$" and "WayfinderEnv" or "WayfinderBadge")
 	end
+
 	if compact then
 		-- name and badges only
 	elseif is_func(item) then
@@ -423,6 +445,7 @@ local function render_line(node, compact, bare)
 		if doc then
 			line:append("  " .. doc, "WayfinderDetail")
 		end
+
 		if not item.sig and item.detail and item.detail ~= "" then
 			line:append("  · " .. item.detail, "WayfinderWhere")
 		end
@@ -431,26 +454,31 @@ local function render_line(node, compact, bare)
 		if not node.detail_segs then
 			node.detail_segs = go_segments("func _() { ", item.detail, " }", "WayfinderDetail")
 		end
+
 		line:append("  ")
 		append_segments(line, node.detail_segs)
 	elseif item.detail and (item.kind == "var" or item.kind == "const" or item.kind == "field") then
 		if not node.detail_segs then
 			node.detail_segs = go_segments("var _ ", item.detail, "", "WayfinderDetail")
 		end
+
 		line:append("  ")
 		append_segments(line, node.detail_segs)
 	elseif item.detail then
 		line:append("  " .. item.detail, "WayfinderDetail")
 	end
+
 	if not compact and documented[item.kind] then
 		local doc = synopsis(node)
 		if doc then
 			line:append("  " .. doc, "WayfinderDoc")
 		end
 	end
+
 	if node.loading then
 		line:append("  loading…", "WayfinderLoading")
 	end
+
 	return line
 end
 
@@ -555,32 +583,39 @@ local function host(opts)
 					}, { dir = "col", grow = 1 }),
 				}
 			end
+
 			if pane then
 				return {
 					Layout.Box(tree_popup, { size = cfg.tree_width }),
 					Layout.Box(code_popup, { grow = 1 }),
 				}
 			end
+
 			return { Layout.Box(tree_popup, { size = "100%" }) }
 		end
+
 		local function box(pane, stacked)
 			if not footer_popup then
 				return Layout.Box(panes(pane, stacked), { dir = "row" })
 			end
+
 			return Layout.Box({
 				Layout.Box(panes(pane, stacked), { dir = "row", grow = 1 }),
 				Layout.Box(footer_popup, { size = (cfg.footer_lines or 2) + 2 }),
 			}, { dir = "col" })
 		end
+
 		local pane = cfg.preview
 		if pane == "auto" or pane == nil then
 			pane = vim.o.columns >= (cfg.auto_width or 140)
 		end
+
 		-- the float's height in lines, to tell whether both fit
 		local height = cfg.size.height or cfg.size
 		if type(height) == "string" then
 			height = math.floor(vim.o.lines * (tonumber(height:match("^(%d+)%%$")) or 100) / 100)
 		end
+
 		h.can_stack = cfg.objects == true
 			or (cfg.objects == "auto" and type(height) == "number" and height >= cfg.stack_lines)
 		h.stacked = h.can_stack
@@ -595,18 +630,22 @@ local function host(opts)
 			local w = h.pane and code_popup.winid
 			return (w and vim.api.nvim_win_is_valid(w)) and w or nil
 		end
+
 		-- the objects' window above the code while both are shown
 		function h.objects_win()
 			local w = h.pane and h.stacked and objects_popup.winid
 			return (w and vim.api.nvim_win_is_valid(w)) and w or nil
 		end
+
 		function h.set_pane(on, stacked)
 			if stacked == nil then
 				stacked = h.stacked
 			end
+
 			if on == h.pane and stacked == h.stacked then
 				return
 			end
+
 			h.pane, h.stacked = on, stacked
 			h.toggling = true
 			layout:update(box(on, stacked))
@@ -615,6 +654,7 @@ local function host(opts)
 				vim.api.nvim_set_current_win(h.winid)
 			end
 		end
+
 		vim.bo[h.bufnr].bufhidden = "wipe"
 		h.group = vim.api.nvim_create_augroup("wayfinder_float_" .. h.bufnr, { clear = true })
 		local closed = false
@@ -622,13 +662,16 @@ local function host(opts)
 			if closed then
 				return
 			end
+
 			closed = true
 			if h.on_close then
 				h.on_close()
 			end
+
 			pcall(vim.api.nvim_del_augroup_by_id, h.group)
 			layout:unmount()
 		end
+
 		-- moving between the two panes keeps the float; leaving both closes it
 		vim.api.nvim_create_autocmd("WinLeave", {
 			group = h.group,
@@ -670,17 +713,20 @@ local function host(opts)
 			if vim.api.nvim_win_get_buf(h.winid) == h.bufnr and vim.api.nvim_buf_is_valid(back) then
 				vim.api.nvim_win_set_buf(h.winid, back)
 			end
+
 			if vim.api.nvim_buf_is_valid(h.bufnr) then
 				vim.api.nvim_buf_delete(h.bufnr, { force = true })
 			end
 		end
 	end
+
 	vim.api.nvim_set_current_win(h.winid)
 	vim.bo[h.bufnr].filetype = "wayfinder"
 	pcall(vim.api.nvim_buf_set_name, h.bufnr, name)
 	for k, val in pairs(win_opts) do
 		vim.wo[h.winid][0][k] = val
 	end
+
 	-- answers that arrive after closing (the CLI, gopls) must not touch it
 	local close, closed = h.close, false
 	function h.close()
@@ -689,9 +735,11 @@ local function host(opts)
 			close()
 		end
 	end
+
 	function h.is_closed()
 		return closed
 	end
+
 	return h
 end
 
@@ -716,6 +764,7 @@ local function help_marks(lines)
 			marks[#marks + 1] = { i - 1, 0, #l, "WayfinderDetail" }
 		end
 	end
+
 	return marks
 end
 
@@ -725,6 +774,7 @@ local function popup(h, title, lines, keys, marks)
 	for _, l in ipairs(lines) do
 		width = math.max(width, vim.fn.strdisplaywidth(l))
 	end
+
 	local back = vim.api.nvim_get_current_win()
 	local p = Popup({
 		enter = true,
@@ -742,6 +792,7 @@ local function popup(h, title, lines, keys, marks)
 	for _, m in ipairs(marks or {}) do
 		pcall(vim.api.nvim_buf_set_extmark, p.bufnr, popup_ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
 	end
+
 	vim.bo[p.bufnr].modifiable = false
 	h.popup_winid = p.winid
 
@@ -750,6 +801,7 @@ local function popup(h, title, lines, keys, marks)
 		if done then
 			return
 		end
+
 		done = true
 		h.popup_winid = nil
 		p:unmount()
@@ -757,9 +809,11 @@ local function popup(h, title, lines, keys, marks)
 			vim.api.nvim_set_current_win(back)
 		end
 	end
+
 	for _, key in ipairs(vim.list_extend({ "q", "<Esc>" }, keys or {})) do
 		p:map("n", key, close, { noremap = true, nowait = true })
 	end
+
 	-- leaving it any other way closes it too
 	p:on("WinLeave", function()
 		vim.schedule(function()
@@ -770,6 +824,7 @@ local function popup(h, title, lines, keys, marks)
 			end
 		end)
 	end)
+
 	return p
 end
 
@@ -787,6 +842,7 @@ local function held_elsewhere(file)
 			local d = dir == "." and vim.fn.fnamemodify(full, ":h") or vim.fn.expand((dir:gsub("/+$", "")))
 			base = d .. "/." .. vim.fn.fnamemodify(full, ":t")
 		end
+
 		for _, swap in ipairs(vim.fn.glob(vim.fn.escape(base, "[]*?") .. ".sw?", false, true)) do
 			local info = vim.fn.swapinfo(swap)
 			if info.pid and info.pid ~= 0 and info.pid ~= vim.fn.getpid() then
@@ -794,6 +850,7 @@ local function held_elsewhere(file)
 			end
 		end
 	end
+
 	return false
 end
 
@@ -811,6 +868,7 @@ function M.open(doc, opts)
 	if opts.details == "auto" or opts.details == nil then
 		compact = vim.api.nvim_win_get_width(h.winid) < (opts.details_width or 70)
 	end
+
 	local ids = { n = 0 }
 	local tree = NuiTree({
 		bufnr = h.bufnr,
@@ -827,11 +885,13 @@ function M.open(doc, opts)
 		if depth <= 0 then
 			return
 		end
+
 		for _, node in ipairs(nodes) do
 			node:expand()
 			expand_to(tree:get_nodes(node:get_id()), depth - 1)
 		end
 	end
+
 	expand_to(tree:get_nodes(), opts.expand or 0)
 	tree:render()
 
@@ -850,9 +910,11 @@ function M.open(doc, opts)
 		compact = not compact
 		tree:render()
 	end
+
 	function v.compact()
 		return compact
 	end
+
 	local funcs = require("wayfinder.funcs")
 	local fctx = { bin = opts.bin or "wayfinder-go", root = opts.root }
 	local float = h.code_win ~= nil
@@ -872,18 +934,22 @@ function M.open(doc, opts)
 			elseif item.kind == "flag" then
 				flag = item.label:match("^[^,]+")
 			end
+
 			local parent = node:get_parent_id()
 			node = parent and tree:get_node(parent) or nil
 		end
+
 		-- commands, then the calls down to the entry, then the flag or object
 		-- it is: the order they nest in
 		local path = table.concat(cmds, " › ")
 		if #calls > 0 then
 			path = path .. (path ~= "" and " → " or "") .. table.concat(calls, " → ")
 		end
+
 		if flag then
 			path = path .. " " .. flag
 		end
+
 		return path
 	end
 
@@ -895,6 +961,7 @@ function M.open(doc, opts)
 		if not (fp and fp.bufnr and vim.api.nvim_buf_is_valid(fp.bufnr)) then
 			return
 		end
+
 		local node = tree:get_node()
 		vim.bo[fp.bufnr].modifiable = true
 		vim.api.nvim_buf_set_lines(fp.bufnr, 0, -1, false, { "" })
@@ -902,13 +969,16 @@ function M.open(doc, opts)
 		if node then
 			render_line(node, false, true):render(fp.bufnr, footer_ns, 1)
 		end
+
 		vim.bo[fp.bufnr].modifiable = false
 	end
+
 	function v.footer_text()
 		local fp = h.footer_popup
 		if not (fp and fp.bufnr and vim.api.nvim_buf_is_valid(fp.bufnr)) then
 			return nil
 		end
+
 		return table.concat(vim.api.nvim_buf_get_lines(fp.bufnr, 0, -1, false), "\n")
 	end
 
@@ -926,6 +996,7 @@ function M.open(doc, opts)
 			end
 		end
 	end
+
 	vim.api.nvim_create_autocmd("CursorMoved", { buffer = h.bufnr, callback = show_path })
 
 	-- the window that shows the tree now; in "current" layout that is
@@ -934,6 +1005,7 @@ function M.open(doc, opts)
 		local win = vim.fn.bufwinid(h.bufnr)
 		return win ~= -1 and win or nil
 	end
+
 	v.winid = function()
 		return tree_win()
 	end
@@ -954,22 +1026,27 @@ function M.open(doc, opts)
 			if not preview then
 				return here
 			end
+
 			if v.preview_win and vim.api.nvim_win_is_valid(v.preview_win) then
 				return v.preview_win
 			end
+
 			vim.cmd("rightbelow vsplit")
 			v.preview_win = vim.api.nvim_get_current_win()
 			return v.preview_win
 		end
+
 		if opts.source_win and opts.source_win ~= here and vim.api.nvim_win_is_valid(opts.source_win) then
 			return opts.source_win
 		end
+
 		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 			if win ~= here and vim.api.nvim_win_get_config(win).relative == "" then
 				opts.source_win = win
 				return win
 			end
 		end
+
 		vim.cmd("rightbelow vsplit")
 		opts.source_win = vim.api.nvim_get_current_win()
 		return opts.source_win
@@ -982,6 +1059,7 @@ function M.open(doc, opts)
 		if not loc then
 			vim.notify("wayfinder: no location for this entry", vim.log.levels.WARN)
 		end
+
 		return loc
 	end
 
@@ -997,12 +1075,15 @@ function M.open(doc, opts)
 			if preview then
 				return v.preview()
 			end
+
 			return v.focus_code()
 		end
+
 		local loc = current_loc()
 		if not loc then
 			return
 		end
+
 		local back = tree_win()
 		local win = code_win(preview)
 		vim.api.nvim_set_current_win(win)
@@ -1023,6 +1104,7 @@ function M.open(doc, opts)
 			if mapped[buf] then
 				return
 			end
+
 			mapped[buf] = {}
 			for key, fn in pairs(code_keys) do
 				if vim.fn.maparg(key, "n", false, true).buffer ~= 1 then
@@ -1031,17 +1113,21 @@ function M.open(doc, opts)
 				end
 			end
 		end
+
 		local function unmap_code(buf)
 			for _, key in ipairs(mapped[buf] or {}) do
 				pcall(vim.keymap.del, "n", key, { buffer = buf })
 			end
+
 			mapped[buf] = nil
 		end
+
 		h.on_close = function()
 			for buf in pairs(mapped) do
 				unmap_code(buf)
 			end
 		end
+
 		vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
 			group = h.group,
 			callback = function()
@@ -1072,6 +1158,7 @@ function M.open(doc, opts)
 			pcall(function()
 				h.code_popup.border:set_text("bottom", hints[v.mode], "right")
 			end)
+
 			if v.mode == "both" then
 				pcall(function()
 					h.objects_popup.border:set_text("bottom", " <CR> show below · <C-j> code · q tree ", "right")
@@ -1084,6 +1171,7 @@ function M.open(doc, opts)
 			if not cw then
 				return
 			end
+
 			local buf = vim.fn.bufadd(loc.file)
 			if vim.api.nvim_win_get_buf(cw) ~= buf then
 				local loaded = vim.api.nvim_buf_is_loaded(buf)
@@ -1095,17 +1183,21 @@ function M.open(doc, opts)
 				local ok, err = pcall(vim.api.nvim_win_call, cw, function()
 					vim.api.nvim_win_set_buf(cw, buf)
 				end)
+
 				vim.o.shortmess = shortmess
 				if not ok then
 					return vim.notify("wayfinder: " .. tostring(err), vim.log.levels.WARN)
 				end
+
 				if not loaded and held_elsewhere(loc.file) then
 					vim.bo[buf].readonly = true
 				end
+
 				vim.wo[cw].number = true
 				vim.wo[cw].cursorline = true
 				vim.wo[cw].winhighlight = "CursorLine:WayfinderCursorLine"
 			end
+
 			place(cw, loc)
 			local rel = vim.fn.fnamemodify(loc.file, ":~:.")
 			local ro = vim.bo[buf].readonly and " [RO]" or ""
@@ -1144,6 +1236,7 @@ function M.open(doc, opts)
 			if is_func(item) and item.loc and not item.interface then
 				return item.loc, item.label
 			end
+
 			if item.kind == "command" then
 				for _, id in ipairs(node:get_child_ids()) do
 					local c = tree:get_node(id)
@@ -1160,11 +1253,13 @@ function M.open(doc, opts)
 			if not cw then
 				return
 			end
+
 			objects_ids.n = 0
 			objects_tree:set_nodes(build(items, objects_ids))
 			for _, n in ipairs(objects_tree:get_nodes()) do
 				n:expand()
 			end
+
 			objects_tree:render()
 			if vim.api.nvim_win_get_buf(cw) ~= objects_buf then
 				vim.api.nvim_win_set_buf(cw, objects_buf)
@@ -1172,6 +1267,7 @@ function M.open(doc, opts)
 					vim.wo[cw][0][k] = val
 				end
 			end
+
 			pcall(vim.api.nvim_win_set_cursor, cw, { 1, 0 })
 			pcall(function()
 				local p = both and h.objects_popup or h.code_popup
@@ -1184,21 +1280,26 @@ function M.open(doc, opts)
 			if not loc then
 				return render_objects("objects", { { label = "no function here", kind = "outside" } })
 			end
+
 			local f = funcs.get(loc)
 			if f and f.objects then
 				return render_objects(("%s · %s"):format(name, f.objects.label), f.objects.children)
 			end
+
 			if f and f.error then
 				return render_objects(name, { { label = f.error, kind = "unresolved" } })
 			end
+
 			render_objects(name, { { label = "loading…", kind = "outside" } })
 			funcs.fetch({ loc }, fctx, function(err)
 				if h.is_closed() then
 					return
 				end
+
 				if err then
 					return render_objects(name, { { label = err, kind = "unresolved" } })
 				end
+
 				-- only if that entry is still the one under the cursor
 				if v.mode ~= "code" and tree:get_node() == node then
 					show_objects(node)
@@ -1210,13 +1311,16 @@ function M.open(doc, opts)
 			if not h.code_win() then
 				return
 			end
+
 			local node = tree:get_node()
 			if not node then
 				return
 			end
+
 			if v.mode ~= "code" then
 				show_objects(node)
 			end
+
 			if v.mode ~= "objects" and node.item.loc then
 				show(node.item.loc)
 			end
@@ -1232,6 +1336,7 @@ function M.open(doc, opts)
 			else
 				v.mode = "code"
 			end
+
 			h.set_pane(true, v.mode == "both")
 			set_hint()
 			v.preview()
@@ -1277,14 +1382,17 @@ function M.open(doc, opts)
 				h.set_pane(true)
 				set_hint()
 			end
+
 			if v.mode == "objects" then
 				v.preview()
 				return vim.api.nvim_set_current_win(h.code_win())
 			end
+
 			-- objects above the code: they come along, the code gets the focus
 			if v.mode == "both" then
 				v.preview()
 			end
+
 			local loc = current_loc()
 			if loc then
 				show(loc)
@@ -1311,13 +1419,16 @@ function M.open(doc, opts)
 				if not loc then
 					return
 				end
+
 				file, pos = loc.file, { loc.line, math.max(loc.col - 1, 0) }
 			end
+
 			h.close()
 			local win = opts.source_win
 			if not (win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "") then
 				win = vim.api.nvim_get_current_win()
 			end
+
 			vim.api.nvim_set_current_win(win)
 			vim.cmd.edit(vim.fn.fnameescape(file))
 			pcall(vim.api.nvim_win_set_cursor, win, pos)
@@ -1330,6 +1441,7 @@ function M.open(doc, opts)
 		for _, key in ipairs({ "<C-h>", "<C-w>h", "<C-w><C-h>" }) do
 			code_keys[key] = v.focus_tree
 		end
+
 		code_keys.go = v.open
 		-- up to the objects, where they are above the code
 		local function focus_objects()
@@ -1338,9 +1450,11 @@ function M.open(doc, opts)
 				vim.api.nvim_set_current_win(ow)
 			end
 		end
+
 		for _, key in ipairs({ "<C-k>", "<C-w>k", "<C-w><C-k>" }) do
 			code_keys[key] = focus_objects
 		end
+
 		-- g?, not ?: in the code ? is Vim's backward search
 		code_keys["g?"] = function()
 			v.popup = popup(h, "wayfinder: code pane", help.code, { "g?" }, help_marks(help.code))
@@ -1353,14 +1467,17 @@ function M.open(doc, opts)
 			if not node then
 				return
 			end
+
 			if #node:get_child_ids() > 0 then
 				if node:is_expanded() then
 					node:collapse()
 				else
 					node:expand()
 				end
+
 				return objects_tree:render()
 			end
+
 			if node.item.loc and v.mode == "both" then
 				-- the code below shows it, the cursor stays for the next one
 				show(node.item.loc)
@@ -1370,12 +1487,14 @@ function M.open(doc, opts)
 				show(node.item.loc)
 			end
 		end
+
 		local function down_to_code()
 			local cw = h.code_win()
 			if v.mode == "both" and cw then
 				vim.api.nvim_set_current_win(cw)
 			end
 		end
+
 		local objects_keys = {
 			["<CR>"] = objects_enter,
 			o = objects_enter,
@@ -1398,6 +1517,7 @@ function M.open(doc, opts)
 		for key, fn in pairs(objects_keys) do
 			vim.keymap.set("n", key, fn, { buffer = objects_buf, nowait = true, silent = true })
 		end
+
 		set_hint()
 	end
 
@@ -1410,19 +1530,23 @@ function M.open(doc, opts)
 				locs[#locs + 1] = n.item.loc
 			end
 		end
+
 		if #locs == 0 then
 			return
 		end
+
 		funcs.fetch(locs, fctx, function()
 			if h.is_closed() or not vim.api.nvim_buf_is_valid(h.bufnr) then
 				return
 			end
+
 			for _, n in ipairs(nodes) do
 				local f = funcs.get(n.item.loc)
 				if f and f.short then
 					n.item.sig = f.short
 				end
 			end
+
 			tree:render()
 		end)
 	end
@@ -1435,19 +1559,23 @@ function M.open(doc, opts)
 			if h.is_closed() or not vim.api.nvim_buf_is_valid(h.bufnr) then
 				return
 			end
+
 			if err then
 				tree:render()
 				return vim.notify("wayfinder: " .. err, vim.log.levels.WARN)
 			end
+
 			for _, w in ipairs(doc.warnings or {}) do
 				vim.notify("wayfinder: " .. w, vim.log.levels.WARN)
 			end
+
 			local items, root = require("wayfinder.cli").children(doc)
 			if root then
 				-- the package's own line now carries what its view knows
 				node.item.badges, node.item.doc = root.badges, root.doc
 				node.item.detail = root.detail or node.item.detail
 			end
+
 			node.loaded = true
 			tree:set_nodes(build(items, ids), node:get_id())
 			node:expand()
@@ -1456,6 +1584,7 @@ function M.open(doc, opts)
 			if #items == 0 then
 				vim.notify("wayfinder: nothing found for " .. node.item.label, vim.log.levels.INFO)
 			end
+
 			if done then
 				done(items)
 			end
@@ -1468,11 +1597,13 @@ function M.open(doc, opts)
 		if node.loading then
 			return
 		end
+
 		node.loading = true
 		tree:render()
 		if node.item.expand then
 			return load_expand(node, done)
 		end
+
 		require("wayfinder.calls").children(
 			node.item,
 			{ root = opts.root, module = opts.module },
@@ -1481,10 +1612,12 @@ function M.open(doc, opts)
 				if h.is_closed() or not vim.api.nvim_buf_is_valid(h.bufnr) then
 					return
 				end
+
 				if err then
 					tree:render()
 					return vim.notify("wayfinder: " .. err, vim.log.levels.WARN)
 				end
+
 				node.loaded = true
 				tree:set_nodes(build(items, ids), node:get_id())
 				node:expand()
@@ -1493,10 +1626,12 @@ function M.open(doc, opts)
 				for _, id in ipairs(node:get_child_ids()) do
 					kids[#kids + 1] = tree:get_node(id)
 				end
+
 				fill_signatures(kids)
 				if #items == 0 then
 					vim.notify("wayfinder: " .. node.item.label .. " calls nothing in this module", vim.log.levels.INFO)
 				end
+
 				if done then
 					done(items)
 				end
@@ -1508,6 +1643,7 @@ function M.open(doc, opts)
 		if node.lazy and not node.loaded then
 			return v.load(node)
 		end
+
 		if node:expand() then
 			tree:render()
 		end
@@ -1518,6 +1654,7 @@ function M.open(doc, opts)
 		if not node then
 			return
 		end
+
 		if node:is_expanded() and #node:get_child_ids() > 0 then
 			if node:collapse() then
 				tree:render()
@@ -1539,9 +1676,11 @@ function M.open(doc, opts)
 		if not node then
 			return
 		end
+
 		if node:is_expanded() and #node:get_child_ids() > 0 and node:collapse() then
 			return tree:render()
 		end
+
 		local parent_id = node:get_parent_id()
 		if parent_id then
 			local _, linenr = tree:get_node(parent_id)
@@ -1566,6 +1705,7 @@ function M.open(doc, opts)
 					n:expand()
 				end
 			end)
+
 			tree:render()
 		end
 	end
@@ -1576,6 +1716,7 @@ function M.open(doc, opts)
 				n:collapse()
 			end)
 		end
+
 		tree:render()
 		cursor_to(1)
 	end
@@ -1585,6 +1726,7 @@ function M.open(doc, opts)
 		if not node then
 			return
 		end
+
 		local item = node.item
 		local lines, marks = {}, {}
 		local function add(text, group)
@@ -1593,6 +1735,7 @@ function M.open(doc, opts)
 				marks[#marks + 1] = { #lines - 1, 0, #text, group }
 			end
 		end
+
 		local function gap()
 			if #lines > 0 and lines[#lines] ~= "" then
 				lines[#lines + 1] = ""
@@ -1613,20 +1756,24 @@ function M.open(doc, opts)
 				line[#line + 1] = text
 				col = col + #text + 1
 			end
+
 			lines[#lines + 1] = table.concat(line, " ")
 		end
+
 		if item.detail and not is_func(item) then
 			gap()
 			for _, l in ipairs(vim.split(item.detail, "\n")) do
 				add(l)
 			end
 		end
+
 		if item.doc and item.doc ~= "" then
 			gap()
 			for _, l in ipairs(vim.split(item.doc, "\n")) do
 				add(l)
 			end
 		end
+
 		local f = is_func(item) and funcs.get(item.loc) or nil
 		if f and f.signature then
 			gap()
@@ -1640,6 +1787,7 @@ function M.open(doc, opts)
 				add(f.signature, "WayfinderSig")
 			end
 		end
+
 		local doc = (is_func(item) and item.loc) and godoc.doc(item.loc.file, item.loc.line) or {}
 		if #doc > 0 then
 			gap()
@@ -1647,10 +1795,12 @@ function M.open(doc, opts)
 				add(l)
 			end
 		end
+
 		if item.loc then
 			gap()
 			add(("%s:%d"):format(vim.fn.fnamemodify(item.loc.file, ":~:."), item.loc.line), "WayfinderDetail")
 		end
+
 		v.popup = popup(h, item.kind, lines, { "K" }, marks)
 	end
 
@@ -1672,6 +1822,7 @@ function M.open(doc, opts)
 				end
 			end)
 		end
+
 		show(node)
 	end
 
@@ -1685,9 +1836,11 @@ function M.open(doc, opts)
 				for _, id in ipairs(node:get_child_ids()) do
 					kids[#kids + 1] = tree:get_node(id)
 				end
+
 				walk(kids)
 			end
 		end
+
 		walk(tree:get_nodes())
 		return out
 	end
@@ -1702,9 +1855,11 @@ function M.open(doc, opts)
 			table.insert(chain, 1, p)
 			parent = p:get_parent_id()
 		end
+
 		for _, p in ipairs(chain) do
 			p:expand()
 		end
+
 		tree:render()
 		local _, linenr = tree:get_node(node:get_id())
 		local win = tree_win()
@@ -1730,6 +1885,7 @@ function M.open(doc, opts)
 		local function has(s)
 			return s and s:lower():find(p, 1, true) ~= nil
 		end
+
 		-- only a real match places an entry; letters spread across a line
 		-- (s…e…m…q) put it after everything else
 		local anywhere = has(e.path) or has(e.where) or has(e.desc)
@@ -1737,19 +1893,25 @@ function M.open(doc, opts)
 			if has(e.name) then
 				return 0
 			end
+
 			if has(e.pkg) then
 				return 1
 			end
+
 			return anywhere and 2 or 4
 		end
+
 		if e.func then
 			return has(e.name) and 1 or (anywhere and 2 or 4)
 		end
+
 		if e.kind == "flag" then
 			return anywhere and 3 or 4
 		end
+
 		return anywhere and 2 or 4
 	end
+
 	local function tiered(sorter)
 		local score = sorter.scoring_function
 		sorter.scoring_function = function(self, prompt, line, entry, ...)
@@ -1757,10 +1919,13 @@ function M.open(doc, opts)
 			if s < 0 or prompt == "" or not (entry and entry.value) then
 				return s
 			end
+
 			return s + 1000 * tier(prompt, entry.value)
 		end
+
 		return sorter
 	end
+
 	v.search_tier = tier -- for tests
 
 	function v.search()
@@ -1779,6 +1944,7 @@ function M.open(doc, opts)
 						end
 					end
 				end
+
 				entries[#entries + 1] = {
 					node = node,
 					path = v.path(node),
@@ -1792,6 +1958,7 @@ function M.open(doc, opts)
 				}
 			end
 		end
+
 		local back = tree_win()
 		local function done(entry)
 			h.picking = false
@@ -1852,6 +2019,7 @@ function M.open(doc, opts)
 						actions.close(prompt_bufnr)
 						done(sel and sel.value)
 					end)
+
 					-- however the picker closes without a choice, the float
 					-- must stop waiting for it
 					vim.api.nvim_create_autocmd("BufWipeout", {
@@ -1883,6 +2051,7 @@ function M.open(doc, opts)
 		if not node then
 			return
 		end
+
 		-- without gopls a handler's calls cannot be listed: <CR> then does
 		-- what it does on any leaf, and says once why
 		if
@@ -1895,8 +2064,10 @@ function M.open(doc, opts)
 				v.hinted = true
 				vim.notify("wayfinder: start gopls (open a Go file of the module) to see what handlers call")
 			end
+
 			return v.jump(false)
 		end
+
 		if expandable(node) then
 			v.toggle()
 		else
@@ -1910,6 +2081,7 @@ function M.open(doc, opts)
 		if not node or not is_func(node.item) or node.item.interface then
 			return vim.notify("wayfinder: gr lists the callers of a function", vim.log.levels.INFO)
 		end
+
 		local function add()
 			require("wayfinder.calls").callers(
 				node.item,
@@ -1918,14 +2090,17 @@ function M.open(doc, opts)
 					if h.is_closed() or not vim.api.nvim_buf_is_valid(h.bufnr) then
 						return
 					end
+
 					if err then
 						return vim.notify("wayfinder: " .. err, vim.log.levels.WARN)
 					end
+
 					for _, id in ipairs(node:get_child_ids()) do
 						if tree:get_node(id).item.kind == "callers" then
 							tree:remove_node(id)
 						end
 					end
+
 					local group = build({
 						{ label = ("callers (%d)"):format(#items), kind = "callers", children = items },
 					}, ids)[1]
@@ -1940,12 +2115,14 @@ function M.open(doc, opts)
 				end)
 			)
 		end
+
 		-- its calls first, so they and the callers do not replace each other
 		if node.lazy and not node.loaded then
 			return v.load(node, function()
 				vim.schedule(add)
 			end)
 		end
+
 		add()
 	end
 
@@ -1967,6 +2144,7 @@ function M.open(doc, opts)
 			local parent = node:get_parent_id()
 			node = parent and tree:get_node(parent)
 		end
+
 		return labels
 	end
 
@@ -1981,22 +2159,28 @@ function M.open(doc, opts)
 					break
 				end
 			end
+
 			if not found then
 				return last and v.reveal(last)
 			end
+
 			if i == #labels then
 				return v.reveal(found)
 			end
+
 			local function deeper()
 				step(tree:get_nodes(found:get_id()), i + 1, found)
 			end
+
 			if found.lazy and not found.loaded then
 				return v.load(found, function()
 					vim.schedule(deeper)
 				end)
 			end
+
 			deeper()
 		end
+
 		step(tree:get_nodes(), 1, nil)
 	end
 
@@ -2008,6 +2192,7 @@ function M.open(doc, opts)
 		if not item then
 			return
 		end
+
 		local target
 		if item.kind == "package" and item.expand then
 			target = item.expand[2]
@@ -2016,6 +2201,7 @@ function M.open(doc, opts)
 		else
 			return vim.notify("wayfinder: this entry has no package", vim.log.levels.INFO)
 		end
+
 		require("wayfinder").navigate("pkg", { target = target }, v)
 	end
 
@@ -2025,6 +2211,7 @@ function M.open(doc, opts)
 		if wf.can_back() then
 			return wf.back(v)
 		end
+
 		pcall(vim.cmd, 'execute "normal! \\<C-o>"')
 	end
 
@@ -2063,9 +2250,11 @@ function M.open(doc, opts)
 		for _, key in ipairs({ "<C-l>", "<C-w>l", "<C-w><C-l>" }) do
 			keys[key] = v.focus_code
 		end
+
 		keys.O = v.toggle_mode
 		keys.p = v.toggle_pane
 	end
+
 	for key, fn in pairs(keys) do
 		vim.keymap.set("n", key, fn, { buffer = h.bufnr, nowait = true, silent = true })
 	end
@@ -2078,6 +2267,7 @@ function M.open(doc, opts)
 			vim.notify("wayfinder: " .. tostring(err), vim.log.levels.WARN)
 		end
 	end
+
 	return v
 end
 

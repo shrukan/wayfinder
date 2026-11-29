@@ -49,10 +49,12 @@ func (d *describer) index() {
 			if !ok || fd.Body == nil {
 				continue
 			}
+
 			obj, _ := d.p.TypesInfo.Defs[fd.Name].(*types.Func)
 			if obj == nil {
 				continue
 			}
+
 			info := &fnInfo{decl: fd, obj: obj, file: f}
 			seen := map[*types.Func]bool{}
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
@@ -60,15 +62,18 @@ func (d *describer) index() {
 				if !ok {
 					return true
 				}
+
 				callee := typeutil.StaticCallee(d.p.TypesInfo, call)
 				if callee == nil || callee.Pkg() != d.p.Types {
 					return true
 				}
+
 				callee = callee.Origin()
 				if !seen[callee] && callee != obj {
 					seen[callee] = true
 					info.callees = append(info.callees, callee)
 				}
+
 				return true
 			})
 			info.complexity = cognitive(fd, d.p.TypesInfo, obj)
@@ -83,6 +88,7 @@ func fnName(fd *ast.FuncDecl) string {
 	if fd.Recv == nil || len(fd.Recv.List) == 0 {
 		return fd.Name.Name
 	}
+
 	t := fd.Recv.List[0].Type
 	for {
 		switch x := t.(type) {
@@ -98,6 +104,7 @@ func fnName(fd *ast.FuncDecl) string {
 		case *ast.Ident:
 			return x.Name + "." + fd.Name.Name
 		}
+
 		return fd.Name.Name
 	}
 }
@@ -108,9 +115,11 @@ func marks(info *fnInfo) []string {
 	if info.complexity >= complexAt {
 		out = append(out, fmt.Sprintf("complex %d", info.complexity))
 	}
+
 	if len(info.effects) > 0 {
 		out = append(out, "effects: "+strings.Join(info.effects, ", "))
 	}
+
 	return out
 }
 
@@ -120,6 +129,7 @@ func (d *describer) fnNode(info *fnInfo) *tree.Node {
 	if info.decl.Recv != nil {
 		kind = "method"
 	}
+
 	n := &tree.Node{
 		Label:  fnName(info.decl),
 		Kind:   kind,
@@ -130,6 +140,7 @@ func (d *describer) fnNode(info *fnInfo) *tree.Node {
 	if info.decl.Doc != nil {
 		n.Detail = firstSentence(info.decl.Doc.Text())
 	}
+
 	return n
 }
 
@@ -140,12 +151,14 @@ func (d *describer) callTree(f *types.Func, expanded, path map[*types.Func]bool,
 	if info == nil {
 		return nil
 	}
+
 	var out []*tree.Node
 	for _, c := range info.callees {
 		ci := d.fns[c]
 		if ci == nil {
 			continue
 		}
+
 		n := d.fnNode(ci)
 		switch {
 		case path[c]:
@@ -158,8 +171,10 @@ func (d *describer) callTree(f *types.Func, expanded, path map[*types.Func]bool,
 			n.Children = d.callTree(c, expanded, path, depth+1)
 			delete(path, c)
 		}
+
 		out = append(out, n)
 	}
+
 	return out
 }
 
@@ -173,21 +188,25 @@ func (d *describer) entryPoints() ([]*tree.Node, []int) {
 		if !fd.Name.IsExported() {
 			continue
 		}
+
 		if fd.Recv != nil {
 			if base := strings.SplitN(fnName(fd), ".", 2)[0]; !ast.IsExported(base) {
 				continue
 			}
 		}
+
 		n := d.fnNode(info)
 		n.Badges = append(d.usesBadge(info.obj), n.Badges...)
 		if sites := d.sitesNode(info.obj); sites != nil {
 			n.Children = append(n.Children, sites)
 		}
+
 		n.Children = append(n.Children, d.callTree(info.obj,
 			map[*types.Func]bool{info.obj: true}, map[*types.Func]bool{info.obj: true}, 1)...)
 		nodes = append(nodes, n)
 		used = append(used, d.used(info.obj))
 	}
+
 	return nodes, used
 }
 
@@ -196,6 +215,7 @@ func (d *describer) sortedFns() []*fnInfo {
 	for _, info := range d.fns {
 		out = append(out, info)
 	}
+
 	// by file and line: token positions follow the order files were
 	// parsed in, which go/packages does concurrently
 	sort.Slice(out, func(i, j int) bool {
@@ -203,6 +223,7 @@ func (d *describer) sortedFns() []*fnInfo {
 		if a.Filename != b.Filename {
 			return a.Filename < b.Filename
 		}
+
 		return a.Line < b.Line
 	})
 	return out
@@ -214,14 +235,17 @@ func (d *describer) sitesNode(obj types.Object) *tree.Node {
 	if u == nil || len(u.sites) == 0 {
 		return nil
 	}
+
 	sites := append([]site(nil), u.sites...)
 	sort.SliceStable(sites, func(i, j int) bool {
 		if sites[i].pkg != sites[j].pkg {
 			return sites[i].pkg < sites[j].pkg
 		}
+
 		if sites[i].pos.Filename != sites[j].pos.Filename {
 			return sites[i].pos.Filename < sites[j].pos.Filename
 		}
+
 		return sites[i].pos.Line < sites[j].pos.Line
 	})
 	g := &tree.Node{Kind: "group"}
@@ -231,9 +255,11 @@ func (d *describer) sitesNode(obj types.Object) *tree.Node {
 		if s.fn == "" {
 			label = s.pkg + " (package level)"
 		}
+
 		if seen[label] {
 			continue
 		}
+
 		seen[label] = true
 		if len(g.Children) < maxSites {
 			g.Children = append(g.Children, &tree.Node{
@@ -244,9 +270,11 @@ func (d *describer) sitesNode(obj types.Object) *tree.Node {
 			})
 		}
 	}
+
 	if more := len(seen) - len(g.Children); more > 0 {
 		g.Children = append(g.Children, &tree.Node{Label: fmt.Sprintf("%d more place%s", more, plural(more)), Kind: "outside"})
 	}
+
 	g.Label = fmt.Sprintf("used in (%d)", len(seen))
 	return g
 }
@@ -259,11 +287,14 @@ func (d *describer) lineAt(pos token.Position) string {
 		if err == nil {
 			lines = strings.Split(string(data), "\n")
 		}
+
 		d.lines[pos.Filename] = lines
 	}
+
 	if pos.Line < 1 || pos.Line > len(lines) {
 		return ""
 	}
+
 	return shorten(strings.TrimSpace(lines[pos.Line-1]), 80)
 }
 
@@ -287,6 +318,7 @@ func (d *describer) files() []*tree.Node {
 		if ast.IsGenerated(f) {
 			n.Badges = append(n.Badges, "generated")
 		}
+
 		complex := 0
 		for _, decl := range f.Decls {
 			switch decl := decl.(type) {
@@ -296,10 +328,12 @@ func (d *describer) files() []*tree.Node {
 					if !ok {
 						continue
 					}
+
 					tn, _ := d.p.TypesInfo.Defs[ts.Name].(*types.TypeName)
 					if tn == nil {
 						continue
 					}
+
 					n.Children = append(n.Children, &tree.Node{
 						Label: ts.Name.Name, Kind: "type", Detail: funcs.TypeKind(tn), Loc: d.at(ts.Name.Pos()),
 					})
@@ -310,15 +344,19 @@ func (d *describer) files() []*tree.Node {
 					if info.complexity >= complexAt {
 						complex++
 					}
+
 					n.Children = append(n.Children, d.fnNode(info))
 				}
 			}
 		}
+
 		if complex > 0 {
 			n.Badges = append(n.Badges, fmt.Sprintf("%d complex", complex))
 		}
+
 		out = append(out, n)
 	}
+
 	return out
 }
 
@@ -329,17 +367,21 @@ func fileDoc(f *ast.File) string {
 	if f.Doc != nil {
 		return firstSentence(f.Doc.Text())
 	}
+
 	for _, cg := range f.Comments {
 		if cg.Pos() >= f.Package {
 			break
 		}
+
 		text := strings.TrimSpace(cg.Text())
 		if text == "" || strings.HasPrefix(text, "Copyright") || strings.HasPrefix(text, "Code generated") ||
 			strings.HasPrefix(text, "SPDX") {
 			continue
 		}
+
 		return firstSentence(text)
 	}
+
 	return ""
 }
 
@@ -348,6 +390,7 @@ func firstSentence(text string) string {
 	if i := strings.Index(text, ". "); i >= 0 {
 		text = text[:i+1]
 	}
+
 	return text
 }
 
@@ -365,6 +408,7 @@ func (d *describer) state() []*tree.Node {
 			n.Badges = append([]string{"runs at start"}, n.Badges...)
 			inits = append(inits, n)
 		}
+
 		mark := func(e ast.Expr) {
 			for {
 				switch x := ast.Unparen(e).(type) {
@@ -382,13 +426,16 @@ func (d *describer) state() []*tree.Node {
 					if !ok || v.Pkg() != d.p.Types || v.Parent() != d.p.Types.Scope() {
 						return
 					}
+
 					if _, ok := writers[v]; !ok {
 						order = append(order, v)
 					}
+
 					if !contains(writers[v], name) {
 						writers[v] = append(writers[v], name)
 					}
 				}
+
 				return
 			}
 		}
@@ -403,9 +450,11 @@ func (d *describer) state() []*tree.Node {
 			case *ast.IncDecStmt:
 				mark(n.X)
 			}
+
 			return true
 		})
 	}
+
 	var out []*tree.Node
 	for _, v := range order {
 		ws := writers[v]
@@ -413,6 +462,7 @@ func (d *describer) state() []*tree.Node {
 		if len(shown) > 3 {
 			shown = append(append([]string(nil), ws[:3]...), fmt.Sprintf("+%d", len(ws)-3))
 		}
+
 		out = append(out, &tree.Node{
 			Label:  v.Name(),
 			Kind:   "var",
@@ -421,6 +471,7 @@ func (d *describer) state() []*tree.Node {
 			Badges: []string{"written in " + strings.Join(shown, ", ")},
 		})
 	}
+
 	return append(out, inits...)
 }
 
@@ -430,6 +481,7 @@ func contains(ss []string, s string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -459,15 +511,18 @@ func (d *describer) stats(importers, imports int) []string {
 			}
 		}
 	}
+
 	lines, complex := 0, 0
 	for _, f := range d.p.Syntax {
 		lines += d.p.Fset.File(f.Pos()).LineCount()
 	}
+
 	for _, info := range d.fns {
 		if info.complexity >= complexAt {
 			complex++
 		}
 	}
+
 	out := []string{
 		fmt.Sprintf("%d file%s, %d lines", len(d.p.Syntax), plural(len(d.p.Syntax)), lines),
 		fmt.Sprintf("imported by %d", importers),
@@ -476,13 +531,16 @@ func (d *describer) stats(importers, imports int) []string {
 	if importers+imports > 0 {
 		out = append(out, fmt.Sprintf("instability %.2f", float64(imports)/float64(importers+imports)))
 	}
+
 	out = append(out, fmt.Sprintf("API %d of %d", exported, all))
 	if unused > 0 {
 		out = append(out, fmt.Sprintf("%d unused outside", unused))
 	}
+
 	if complex > 0 {
 		out = append(out, fmt.Sprintf("%d complex", complex))
 	}
+
 	return out
 }
 
@@ -508,6 +566,7 @@ func effects(fd *ast.FuncDecl, info *types.Info) []string {
 				found[e] = true
 			}
 		}
+
 		return true
 	})
 	var out []string
@@ -516,6 +575,7 @@ func effects(fd *ast.FuncDecl, info *types.Info) []string {
 			out = append(out, e)
 		}
 	}
+
 	return out
 }
 
@@ -528,6 +588,7 @@ func effectOf(obj types.Object) string {
 	if obj == nil || obj.Pkg() == nil {
 		return ""
 	}
+
 	path, name := obj.Pkg().Path(), obj.Name()
 	switch path {
 	case "net", "net/http", "net/rpc", "net/smtp", "net/textproto", "crypto/tls":
@@ -567,8 +628,10 @@ func effectOf(obj types.Object) string {
 		case name == "Exit" || name == "Getpid" || name == "Args" || name == "Hostname":
 			return "os"
 		}
+
 		return "fs"
 	}
+
 	return ""
 }
 
@@ -581,6 +644,7 @@ func cognitive(fd *ast.FuncDecl, info *types.Info, self *types.Func) int {
 	if fd.Body != nil {
 		c.children(fd.Body, 0)
 	}
+
 	return c.score
 }
 
@@ -595,6 +659,7 @@ func (c *cogn) children(root ast.Node, nest int) {
 		if n == root {
 			return true
 		}
+
 		return c.node(n, nest)
 	})
 }
@@ -603,6 +668,7 @@ func (c *cogn) opt(n ast.Node, nest int) {
 	if n == nil {
 		return
 	}
+
 	if c.node(n, nest) {
 		c.children(n, nest)
 	}
@@ -619,12 +685,15 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 		if n.Init != nil {
 			c.opt(n.Init, nest)
 		}
+
 		if n.Cond != nil {
 			c.opt(n.Cond, nest)
 		}
+
 		if n.Post != nil {
 			c.opt(n.Post, nest)
 		}
+
 		c.children(n.Body, nest+1)
 		return false
 	case *ast.RangeStmt:
@@ -637,9 +706,11 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 		if n.Init != nil {
 			c.opt(n.Init, nest)
 		}
+
 		if n.Tag != nil {
 			c.opt(n.Tag, nest)
 		}
+
 		c.children(n.Body, nest+1)
 		return false
 	case *ast.TypeSwitchStmt:
@@ -647,6 +718,7 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 		if n.Init != nil {
 			c.opt(n.Init, nest)
 		}
+
 		c.opt(n.Assign, nest)
 		c.children(n.Body, nest+1)
 		return false
@@ -673,6 +745,7 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 					flatten(b.Y)
 					return
 				}
+
 				operands = append(operands, e)
 			}
 			flatten(n)
@@ -681,9 +754,11 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 					c.score++
 				}
 			}
+
 			for _, e := range operands {
 				c.opt(e, nest)
 			}
+
 			return false
 		}
 	case *ast.CallExpr:
@@ -693,6 +768,7 @@ func (c *cogn) node(n ast.Node, nest int) bool {
 			}
 		}
 	}
+
 	return true
 }
 
@@ -702,9 +778,11 @@ func (c *cogn) ifStmt(s *ast.IfStmt, nest int, elseIf bool) {
 	} else {
 		c.score += 1 + nest
 	}
+
 	if s.Init != nil {
 		c.opt(s.Init, nest)
 	}
+
 	c.opt(s.Cond, nest)
 	c.children(s.Body, nest+1)
 	switch e := s.Else.(type) {

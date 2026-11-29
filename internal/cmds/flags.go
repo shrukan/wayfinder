@@ -32,17 +32,21 @@ func classifyFlag(t types.Type) *framework {
 	if named == nil || named.Obj().Pkg() == nil {
 		return nil
 	}
+
 	fw := frameworkFor(named.Obj().Pkg().Path())
 	if fw == nil || fw.adder != "" { // cobra's flags are pflag calls
 		return nil
 	}
+
 	name := named.Obj().Name()
 	if _, isStruct := named.Underlying().(*types.Struct); !isStruct {
 		return nil
 	}
+
 	if name == "FlagBase" || strings.HasSuffix(name, "Flag") {
 		return fw
 	}
+
 	return nil
 }
 
@@ -50,13 +54,16 @@ func namedOf(t types.Type) *types.Named {
 	if t == nil {
 		return nil
 	}
+
 	for {
 		ptr, ok := types.Unalias(t).(*types.Pointer)
 		if !ok {
 			break
 		}
+
 		t = ptr.Elem()
 	}
+
 	named, _ := types.Unalias(t).(*types.Named)
 	return named
 }
@@ -67,20 +74,24 @@ func flagish(t types.Type) bool {
 	if t == nil {
 		return false
 	}
+
 	if classifyFlag(t) != nil {
 		return true
 	}
+
 	if named := namedOf(t); named != nil && named.Obj().Pkg() != nil && named.Obj().Name() == "Flag" {
 		if frameworkFor(named.Obj().Pkg().Path()) != nil {
 			return true
 		}
 	}
+
 	switch u := t.Underlying().(type) {
 	case *types.Slice:
 		return flagish(u.Elem())
 	case *types.Array:
 		return flagish(u.Elem())
 	}
+
 	return false
 }
 
@@ -126,17 +137,20 @@ func (a *analyzer) indexPflag(p *packages.Package, call *ast.CallExpr, callee *t
 	if !ok {
 		return
 	}
+
 	params := sig.Params()
 	at := map[string]int{}
 	for i := 0; i < params.Len(); i++ {
 		at[params.At(i).Name()] = i
 	}
+
 	// a definition has a name and a usage; Lookup, Set, MarkHidden, … do not
 	ni, hasName := at["name"]
 	ui, hasUsage := at["usage"]
 	if !hasName || !hasUsage || ni >= len(call.Args) || ui >= len(call.Args) {
 		return
 	}
+
 	s := a.newSite(frameworkFor("github.com/spf13/cobra"), call.Pos(), p, call)
 	s.kind = "flag"
 	s.set["Name"] = []ref{{e: call.Args[ni], p: p}}
@@ -144,6 +158,7 @@ func (a *analyzer) indexPflag(p *packages.Package, call *ast.CallExpr, callee *t
 	if si, ok := at["shorthand"]; ok && si < len(call.Args) {
 		s.set["Shorthand"] = []ref{{e: call.Args[si], p: p}}
 	}
+
 	// the type: of the default value, else of the variable it fills, else of
 	// the pflag.Value given to Var
 	if vi, ok := at["value"]; ok && vi < len(call.Args) {
@@ -158,6 +173,7 @@ func (a *analyzer) indexPflag(p *packages.Package, call *ast.CallExpr, callee *t
 			s.flagType = shortType(ptr.Elem())
 		}
 	}
+
 	a.pflags = append(a.pflags, pflagDef{s: s, recv: ref{e: sel.X, p: p}})
 }
 
@@ -165,6 +181,7 @@ func shortType(t types.Type) string {
 	if t == nil {
 		return ""
 	}
+
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
@@ -174,6 +191,7 @@ func (a *analyzer) flagSetOwners(r ref, depth int) (owners []*site, persistent b
 	if depth > 8 {
 		return nil, false
 	}
+
 	info := r.p.TypesInfo
 	switch e := ast.Unparen(r.e).(type) {
 	case *ast.CallExpr:
@@ -182,6 +200,7 @@ func (a *analyzer) flagSetOwners(r ref, depth int) (owners []*site, persistent b
 		if fn == nil || !ok {
 			return nil, false
 		}
+
 		sig := fn.Type().(*types.Signature)
 		if sig.Recv() == nil || classify(sig.Recv().Type()) == nil {
 			// a function returning a FlagSet: follow what it returns
@@ -190,8 +209,10 @@ func (a *analyzer) flagSetOwners(r ref, depth int) (owners []*site, persistent b
 				o, pers := a.flagSetOwners(ret, depth+1)
 				out, persistent = append(out, o...), persistent || pers
 			}
+
 			return out, persistent
 		}
+
 		switch fn.Name() {
 		case "Flags", "LocalFlags":
 			return a.resolve(ref{e: sel.X, p: r.p}), false
@@ -206,6 +227,7 @@ func (a *analyzer) flagSetOwners(r ref, depth int) (owners []*site, persistent b
 			}
 		}
 	}
+
 	return owners, persistent
 }
 
@@ -219,16 +241,19 @@ func (a *analyzer) attachFlags() {
 			o.flags = a.addFlag(o.flags, flagUse{s: def.s})
 		}
 	}
+
 	for _, s := range a.sites {
 		if s.kind != "command" {
 			continue
 		}
+
 		for _, r := range s.set["Flags"] {
 			for _, item := range a.flatten(r) {
 				found := a.resolve(item)
 				if len(found) == 0 && !isFieldRead(item) && !isNil(item) {
 					s.flagUnresolved = append(s.flagUnresolved, item)
 				}
+
 				for _, f := range found {
 					if f.kind == "flag" {
 						s.flags = a.addFlag(s.flags, flagUse{s: f, via: item})
@@ -237,11 +262,13 @@ func (a *analyzer) attachFlags() {
 			}
 		}
 	}
+
 	for _, m := range a.marks {
 		names, ok := a.strValues(m.name, 0)
 		if !ok {
 			continue
 		}
+
 		for _, s := range a.resolve(m.recv) {
 			for _, use := range s.flags {
 				f := use.s
@@ -267,16 +294,19 @@ func (a *analyzer) addFlag(list []flagUse, u flagUse) []flagUse {
 		if x.s == u.s && (!perCall || x.via.e == u.via.e) {
 			return list
 		}
+
 		if perCall && x.via.e == u.via.e && !a.fixedName(x.s) {
 			for _, alt := range x.alts {
 				if alt == u.s {
 					return list
 				}
 			}
+
 			list[i].alts = append(list[i].alts, u.s)
 			return list
 		}
 	}
+
 	return append(list, u)
 }
 
@@ -290,6 +320,7 @@ func (a *analyzer) fixedName(f *site) bool {
 	if !ok {
 		return false
 	}
+
 	_, fixed := a.strValues(r, 0)
 	return fixed
 }
@@ -302,6 +333,7 @@ func (a *analyzer) flagNames(f *site) []string {
 		if n == "" {
 			return
 		}
+
 		if len(n) == 1 {
 			names = append(names, "-"+n)
 		} else {
@@ -320,14 +352,17 @@ func (a *analyzer) flagNames(f *site) []string {
 			names = append(names, types.ExprString(r.e))
 		}
 	}
+
 	for _, alias := range a.strs(f, "Aliases") {
 		add(alias)
 	}
+
 	if r, ok := last(f.set["Shorthand"]); ok {
 		if vals, ok := a.strValues(r, 0); ok && len(vals) == 1 {
 			add(vals[0])
 		}
 	}
+
 	return names
 }
 
@@ -353,34 +388,43 @@ func (a *analyzer) flagNode(use flagUse) *tree.Node {
 			}
 		}
 	}
+
 	if usage, ok := a.str(f, "Usage"); ok {
 		n.Detail = usage
 	}
+
 	valueTypes := []string{a.flagTypeOf(f)}
 	for _, alt := range use.alts {
 		if t := a.flagTypeOf(alt); t != "" && !contains(valueTypes, t) {
 			valueTypes = append(valueTypes, t)
 		}
 	}
+
 	if t := strings.Join(valueTypes, "|"); t != "" {
 		n.Badges = append(n.Badges, t)
 	}
+
 	if def := a.flagDefault(f); def != "" {
 		n.Badges = append(n.Badges, "="+def)
 	}
+
 	n.Badges = append(n.Badges, a.flagSources(f)...)
 	if f.required || a.boolField(f, "Required") {
 		n.Badges = append(n.Badges, "required")
 	}
+
 	if a.boolField(f, "Hidden") {
 		n.Badges = append(n.Badges, "hidden")
 	}
+
 	if dep, ok := a.str(f, "Deprecated"); ok && dep != "" {
 		n.Badges = append(n.Badges, "deprecated")
 	}
+
 	if f.persistent {
 		n.Badges = append(n.Badges, "persistent")
 	}
+
 	return n
 }
 
@@ -390,12 +434,14 @@ func (a *analyzer) bindCall(p *packages.Package, call *ast.CallExpr) {
 	if fn == nil {
 		return
 	}
+
 	sig := fn.Origin().Type().(*types.Signature)
 	a.bind = map[*types.Var]ref{}
 	for i, arg := range call.Args {
 		if i >= sig.Params().Len() || (sig.Variadic() && i >= sig.Params().Len()-1) {
 			break
 		}
+
 		a.bind[sig.Params().At(i)] = ref{e: arg, p: p}
 	}
 }
@@ -406,10 +452,12 @@ func (a *analyzer) flagTypeOf(f *site) string {
 	if f.flagType != "" {
 		return f.flagType
 	}
+
 	named := namedOf(f.p.TypesInfo.TypeOf(f.at))
 	if named == nil {
 		return ""
 	}
+
 	if st, ok := named.Underlying().(*types.Struct); ok {
 		for i := 0; i < st.NumFields(); i++ {
 			if st.Field(i).Name() == "Value" {
@@ -417,6 +465,7 @@ func (a *analyzer) flagTypeOf(f *site) string {
 			}
 		}
 	}
+
 	// v1's BoolFlag has no Value field: the type is in the name
 	return strings.ToLower(strings.TrimSuffix(named.Obj().Name(), "Flag"))
 }
@@ -426,10 +475,12 @@ func (a *analyzer) flagDefault(f *site) string {
 	if text, ok := a.str(f, "DefaultText"); ok && text != "" {
 		return text
 	}
+
 	r, ok := last(f.set["Value"])
 	if !ok {
 		return ""
 	}
+
 	if tv := r.p.TypesInfo.Types[r.e]; tv.Value != nil {
 		if named := namedOf(tv.Type); named != nil && named.Obj().Pkg() != nil &&
 			named.Obj().Pkg().Path() == "time" && named.Obj().Name() == "Duration" {
@@ -437,14 +488,18 @@ func (a *analyzer) flagDefault(f *site) string {
 				return time.Duration(ns).String()
 			}
 		}
+
 		if tv.Value.Kind() == constant.Bool && !constant.BoolVal(tv.Value) {
 			return "" // false says nothing
 		}
+
 		if tv.Value.Kind() == constant.String && constant.StringVal(tv.Value) == "" {
 			return ""
 		}
+
 		return tv.Value.ExactString()
 	}
+
 	return shorten(types.ExprString(r.e), 32)
 }
 
@@ -454,6 +509,7 @@ func contains(list []string, s string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -461,6 +517,7 @@ func shorten(s string, max int) string {
 	if r := []rune(s); len(r) > max {
 		return string(r[:max-1]) + "…"
 	}
+
 	return s
 }
 
@@ -479,11 +536,13 @@ func (a *analyzer) flagSources(f *site) []string {
 			}
 		}
 	}
+
 	for _, r := range f.set["FilePath"] {
 		for _, v := range a.stringsOf(r) {
 			out = append(out, "file:"+v)
 		}
 	}
+
 	// v3: Sources: cli.EnvVars(…), cli.Files(…), cli.NewValueSourceChain(cli.EnvVar(…), …)
 	for _, r := range f.set["Sources"] {
 		ast.Inspect(r.e, func(n ast.Node) bool {
@@ -491,10 +550,12 @@ func (a *analyzer) flagSources(f *site) []string {
 			if !ok {
 				return true
 			}
+
 			fn := typeutil.StaticCallee(r.p.TypesInfo, call)
 			if fn == nil || fn.Pkg() == nil || frameworkFor(fn.Pkg().Path()) == nil {
 				return true
 			}
+
 			prefix := ""
 			switch fn.Name() {
 			case "EnvVars", "EnvVar":
@@ -504,14 +565,17 @@ func (a *analyzer) flagSources(f *site) []string {
 			default:
 				return true
 			}
+
 			for _, arg := range call.Args {
 				for _, v := range a.stringsOf(ref{e: arg, p: r.p}) {
 					out = append(out, prefix+v)
 				}
 			}
+
 			return false
 		})
 	}
+
 	return out
 }
 
@@ -522,12 +586,15 @@ func (a *analyzer) stringsOf(r ref) []string {
 		for _, el := range lit.Elts {
 			out = append(out, a.stringsOf(ref{e: el, p: r.p})...)
 		}
+
 		return out
 	}
+
 	vals, ok := a.strValues(r, 0)
 	if !ok {
 		return []string{"‹" + types.ExprString(r.e) + "›"}
 	}
+
 	return vals
 }
 
@@ -536,6 +603,7 @@ func (a *analyzer) boolField(s *site, field string) bool {
 	if !ok {
 		return false
 	}
+
 	tv := r.p.TypesInfo.Types[r.e]
 	return tv.Value != nil && tv.Value.Kind() == constant.Bool && constant.BoolVal(tv.Value)
 }
@@ -547,10 +615,12 @@ func (a *analyzer) flagsNode(s *site) *tree.Node {
 	if count == 0 {
 		return nil
 	}
+
 	g := &tree.Node{Label: fmt.Sprintf("flags (%d)", count), Kind: "flags"}
 	for _, use := range s.flags {
 		g.Children = append(g.Children, a.flagNode(use))
 	}
+
 	for _, r := range s.flagUnresolved {
 		g.Children = append(g.Children, &tree.Node{
 			Label:  types.ExprString(r.e),
@@ -559,6 +629,7 @@ func (a *analyzer) flagsNode(s *site) *tree.Node {
 			Loc:    tree.At(r.p.Fset, r.e.Pos()),
 		})
 	}
+
 	return g
 }
 
@@ -570,16 +641,21 @@ func (a *analyzer) commandDoc(s *site) string {
 		if use, ok := a.str(s, "Use"); ok && strings.Contains(use, " ") {
 			parts = append(parts, "usage: "+use)
 		}
+
 		if long, ok := a.str(s, "Long"); ok && long != "" {
 			parts = append(parts, long)
 		}
+
 		return strings.Join(parts, "\n\n")
 	}
+
 	if args, ok := a.str(s, "ArgsUsage"); ok && args != "" {
 		parts = append(parts, "arguments: "+args)
 	}
+
 	if desc, ok := a.str(s, "Description"); ok && desc != "" {
 		parts = append(parts, desc)
 	}
+
 	return strings.Join(parts, "\n\n")
 }

@@ -20,7 +20,7 @@ import (
 // print, which the Neovim plugin checks before it reads any of it. Bump
 // protocol with every change the plugin has to know about.
 const (
-	version  = "0.1.0"
+	version  = "0.1.0" // x-release-please-version
 	protocol = 1
 )
 
@@ -73,6 +73,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "wayfinder-go: unknown command %q\n\n%s", os.Args[1], usage)
 		os.Exit(2)
 	}
+
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wayfinder-go:", err)
 		os.Exit(1)
@@ -90,6 +91,7 @@ func run(args []string, name string, load func(dir string) (any, error)) error {
 	if err != nil {
 		return err
 	}
+
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
@@ -106,12 +108,15 @@ func runFunc(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+
 		positions = append(positions, pos)
 	}
+
 	doc, err := funcs.Load(ctx, *dir, positions)
 	if err != nil {
 		return err
 	}
+
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)
@@ -124,10 +129,12 @@ func runPkg(ctx context.Context, args []string) error {
 	if fs.NArg() > 1 {
 		return fmt.Errorf("pkg takes one package, got %d", fs.NArg())
 	}
+
 	doc, err := pkgview.Load(ctx, *dir, fs.Arg(0))
 	if err != nil {
 		return err
 	}
+
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)

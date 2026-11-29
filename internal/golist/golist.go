@@ -41,10 +41,12 @@ func ModuleRoot(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	gomod := strings.TrimSpace(string(out))
 	if gomod == "" || gomod == os.DevNull {
 		return "", fmt.Errorf("%s is not inside a Go module", dir)
 	}
+
 	return filepath.Dir(gomod), nil
 }
 
@@ -57,10 +59,12 @@ func List(ctx context.Context, dir string, deps bool) ([]Package, error) {
 	if deps {
 		args = append(args, "-deps")
 	}
+
 	out, err := run(ctx, dir, append(args, "./...")...)
 	if err != nil {
 		return nil, err
 	}
+
 	return Decode(bytes.NewReader(out))
 }
 
@@ -75,9 +79,11 @@ func Decode(r io.Reader) ([]Package, error) {
 		if errors.Is(err, io.EOF) {
 			return pkgs, nil
 		}
+
 		if err != nil {
 			return nil, fmt.Errorf("decode go list output: %w", err)
 		}
+
 		pkgs = append(pkgs, p)
 	}
 }
@@ -91,5 +97,6 @@ func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("go %s: %w: %s", args[0], err, bytes.TrimSpace(stderr.Bytes()))
 	}
+
 	return out, nil
 }

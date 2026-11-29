@@ -37,14 +37,17 @@ func ParsePosition(s string) (Position, error) {
 	if i < 0 {
 		return Position{}, fmt.Errorf("%q is not file:line", s)
 	}
+
 	line, err := strconv.Atoi(s[i+1:])
 	if err != nil {
 		return Position{}, fmt.Errorf("%q is not file:line", s)
 	}
+
 	file, err := filepath.Abs(s[:i])
 	if err != nil {
 		return Position{}, err
 	}
+
 	return Position{File: file, Line: line}, nil
 }
 
@@ -73,6 +76,7 @@ func Load(ctx context.Context, dir string, positions []Position) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	module := modulePath(root)
 	doc := &Doc{View: "func", Module: module, Funcs: []Func{}}
 	if len(positions) == 0 {
@@ -87,6 +91,7 @@ func Load(ctx context.Context, dir string, positions []Position) (*Doc, error) {
 			patterns = append(patterns, "file="+p.File)
 		}
 	}
+
 	cfg := &packages.Config{
 		Context: ctx,
 		Dir:     root,
@@ -117,16 +122,19 @@ func Load(ctx context.Context, dir string, positions []Position) (*Doc, error) {
 			doc.Funcs = append(doc.Funcs, out)
 			continue
 		}
+
 		decl := declAt(loc.p.Fset, loc.f, pos.Line)
 		if decl == nil {
 			out.Error = fmt.Sprintf("no function is declared at %s:%d", filepath.Base(pos.File), pos.Line)
 			doc.Funcs = append(doc.Funcs, out)
 			continue
 		}
+
 		d := describer{p: loc.p, module: module}
 		d.describe(decl, &out)
 		doc.Funcs = append(doc.Funcs, out)
 	}
+
 	return doc, nil
 }
 
@@ -136,11 +144,13 @@ func modulePath(root string) string {
 	if err != nil {
 		return ""
 	}
+
 	for _, line := range strings.Split(string(data), "\n") {
 		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
 			return strings.Trim(strings.TrimSpace(rest), `"`)
 		}
 	}
+
 	return ""
 }
 
@@ -153,13 +163,16 @@ func declAt(fset *token.FileSet, f *ast.File, line int) *ast.FuncDecl {
 		if !ok {
 			continue
 		}
+
 		if fset.Position(fd.Name.Pos()).Line == line {
 			return fd
 		}
+
 		if fset.Position(fd.Pos()).Line <= line && line <= fset.Position(fd.End()).Line {
 			spanning = fd
 		}
 	}
+
 	return spanning
 }
 
@@ -178,8 +191,10 @@ func Short(sig *types.Signature) string {
 				continue
 			}
 		}
+
 		params = append(params, brief(t, q))
 	}
+
 	out := "(" + strings.Join(params, ", ") + ")"
 	switch n := sig.Results().Len(); {
 	case n == 1:
@@ -189,8 +204,10 @@ func Short(sig *types.Signature) string {
 		for i := 0; i < n; i++ {
 			results = append(results, brief(sig.Results().At(i).Type(), q))
 		}
+
 		out += " (" + strings.Join(results, ", ") + ")"
 	}
+
 	return out
 }
 
@@ -199,6 +216,7 @@ func qualifier(pkg *types.Package) types.Qualifier {
 		if p == pkg {
 			return ""
 		}
+
 		return p.Name()
 	}
 }
@@ -211,6 +229,7 @@ func brief(t types.Type, q types.Qualifier) string {
 			return "func(…)"
 		}
 	}
+
 	return types.TypeString(t, q)
 }
 
@@ -223,6 +242,7 @@ func (d describer) inModule(pkg *types.Package) bool {
 	if pkg == nil || d.module == "" {
 		return false
 	}
+
 	return pkg.Path() == d.module || strings.HasPrefix(pkg.Path(), d.module+"/")
 }
 
@@ -235,6 +255,7 @@ func (d describer) describe(decl *ast.FuncDecl, out *Func) {
 		out.Error = "no type information for " + decl.Name.Name
 		return
 	}
+
 	sig := fn.Type().(*types.Signature)
 	q := qualifier(d.p.Types)
 	out.Name = fn.Name()
@@ -243,6 +264,7 @@ func (d describer) describe(decl *ast.FuncDecl, out *Func) {
 	if r := sig.Recv(); r != nil {
 		recv = "(" + strings.TrimSpace(r.Name()+" "+types.TypeString(r.Type(), q)) + ") "
 	}
+
 	out.Signature = "func " + recv + fn.Name() + strings.TrimPrefix(types.TypeString(sig, q), "func")
 	out.Objects = d.objects(decl)
 }
@@ -276,12 +298,14 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 				uses[obj]++
 			}
 		}
+
 		return true
 	})
 	usesBadge := func(obj types.Object) []string {
 		if n := uses[obj]; n > 0 {
 			return []string{"used ×" + strconv.Itoa(n)}
 		}
+
 		return []string{"unused"}
 	}
 
@@ -301,6 +325,7 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 		if list == nil {
 			return nil
 		}
+
 		for _, field := range list.List {
 			if len(field.Names) == 0 {
 				// an unnamed result or parameter: its type is all there is
@@ -308,11 +333,13 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 				out = append(out, &tree.Node{Label: types.TypeString(t, q), Kind: kind, Loc: d.at(field.Type.Pos())})
 				continue
 			}
+
 			for _, name := range field.Names {
 				obj := info.Defs[name]
 				if obj == nil {
 					continue
 				}
+
 				declared[obj] = true
 				note(name.Name, obj.Type())
 				n := &tree.Node{
@@ -324,9 +351,11 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 				if recv {
 					n.Badges = append([]string{"receiver"}, n.Badges...)
 				}
+
 				out = append(out, n)
 			}
 		}
+
 		return out
 	}
 	params = append(fieldVars(decl.Recv, "param", true), fieldVars(decl.Type.Params, "param", false)...)
@@ -338,6 +367,7 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 			if !ok || id.Name == "_" {
 				return true
 			}
+
 			obj := info.Defs[id]
 			switch o := obj.(type) {
 			case *types.Var:
@@ -348,10 +378,12 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 			default:
 				return true
 			}
+
 			declared[obj] = true
 			if _, isVar := obj.(*types.Var); isVar {
 				note(id.Name, obj.Type())
 			}
+
 			locals = append(locals, &tree.Node{
 				Label:  id.Name + " " + types.TypeString(obj.Type(), q),
 				Kind:   "local",
@@ -372,10 +404,12 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 		if !ok {
 			return true
 		}
+
 		obj := info.Uses[id]
 		if obj == nil || declared[obj] || obj.Pkg() == nil {
 			return true // universe objects: error, string, len, …
 		}
+
 		switch o := obj.(type) {
 		case *types.TypeName:
 			if _, isParam := o.Type().(*types.TypeParam); isParam {
@@ -396,10 +430,12 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 		default:
 			return true
 		}
+
 		if !d.inModule(obj.Pkg()) {
 			outside[obj] = true
 			return true
 		}
+
 		label := qualified(obj, q)
 		switch o := obj.(type) {
 		case *types.TypeName:
@@ -412,12 +448,14 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 				if _, isConst := o.(*types.Const); isConst {
 					kind = "const"
 				}
+
 				varNodes = append(varNodes, &tree.Node{Label: label, Kind: kind, Detail: types.TypeString(o.Type(), q), Loc: d.at(o.Pos()), Badges: usesBadge(o)})
 			}
 		case *types.Func:
 			seenFuncValue[obj] = true
 			funcNodes = append(funcNodes, &tree.Node{Label: label, Kind: "funcval", Detail: "used as a value, not called here", Loc: d.at(o.Pos())})
 		}
+
 		return true
 	})
 	// types the code never names but works with all the same, through its
@@ -428,10 +466,12 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 		if containsLabel(typeNodes, label) {
 			continue
 		}
+
 		shown := names
 		if len(shown) > 3 {
 			shown = append(append([]string{}, shown[:3]...), "…")
 		}
+
 		typeNodes = append(typeNodes, &tree.Node{
 			Label:  label,
 			Kind:   "type",
@@ -440,6 +480,7 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 			Badges: []string{"via " + strings.Join(shown, ", ")},
 		})
 	}
+
 	fieldNodes := d.fields(decl, outside)
 	byLabel := func(ns []*tree.Node) {
 		sort.SliceStable(ns, func(i, j int) bool { return ns[i].Label < ns[j].Label })
@@ -453,6 +494,7 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 		if len(ns) == 0 {
 			return
 		}
+
 		count += len(ns)
 		root.Children = append(root.Children, &tree.Node{
 			Label:    fmt.Sprintf("%s (%d)", label, len(ns)),
@@ -473,6 +515,7 @@ func (d describer) objects(decl *ast.FuncDecl) *tree.Node {
 			Kind:  "outside",
 		})
 	}
+
 	root.Label = fmt.Sprintf("objects (%d)", count)
 	return root
 }
@@ -485,6 +528,7 @@ func (d describer) fields(decl *ast.FuncDecl, outside map[types.Object]bool) []*
 	if decl.Body == nil {
 		return nil
 	}
+
 	info := d.p.TypesInfo
 	q := qualifier(d.p.Types)
 	type use struct {
@@ -498,15 +542,18 @@ func (d describer) fields(decl *ast.FuncDecl, outside map[types.Object]bool) []*
 			outside[field] = true
 			return
 		}
+
 		u := uses[label]
 		if u == nil {
 			n := &tree.Node{Label: shorten(label, 48), Kind: "field", Loc: d.at(field.Pos())}
 			if owner != nil {
 				n.Detail = types.TypeString(deref(owner), q)
 			}
+
 			u = &use{node: n}
 			uses[label] = u
 		}
+
 		if write {
 			u.writes++
 		} else {
@@ -532,10 +579,12 @@ func (d describer) fields(decl *ast.FuncDecl, outside map[types.Object]bool) []*
 				if !ok {
 					continue
 				}
+
 				key, ok := kv.Key.(*ast.Ident)
 				if !ok {
 					continue
 				}
+
 				if f, ok := info.Uses[key].(*types.Var); ok && f.IsField() {
 					add(types.TypeString(deref(t), q)+"."+f.Name(), t, f, true)
 				}
@@ -545,10 +594,12 @@ func (d describer) fields(decl *ast.FuncDecl, outside map[types.Object]bool) []*
 			if sel == nil || sel.Kind() != types.FieldVal {
 				break
 			}
+
 			if f, ok := sel.Obj().(*types.Var); ok {
 				add(types.ExprString(n.X)+"."+f.Name(), sel.Recv(), f, written[n])
 			}
 		}
+
 		return true
 	})
 	var out []*tree.Node
@@ -556,11 +607,14 @@ func (d describer) fields(decl *ast.FuncDecl, outside map[types.Object]bool) []*
 		if u.reads > 0 {
 			u.node.Badges = append(u.node.Badges, "read ×"+strconv.Itoa(u.reads))
 		}
+
 		if u.writes > 0 {
 			u.node.Badges = append(u.node.Badges, "write ×"+strconv.Itoa(u.writes))
 		}
+
 		out = append(out, u.node)
 	}
+
 	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	return out
 }
@@ -569,6 +623,7 @@ func deref(t types.Type) types.Type {
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		return p.Elem()
 	}
+
 	return t
 }
 
@@ -576,6 +631,7 @@ func shorten(s string, max int) string {
 	if r := []rune(s); len(r) > max {
 		return string(r[:max-1]) + "…"
 	}
+
 	return s
 }
 
@@ -585,6 +641,7 @@ func namedIn(t types.Type, f func(*types.TypeName), depth int) {
 	if t == nil || depth > 6 {
 		return
 	}
+
 	switch t := types.Unalias(t).(type) {
 	case *types.Named:
 		f(t.Obj())
@@ -611,6 +668,7 @@ func contains(list []string, s string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -620,9 +678,11 @@ func qualified(obj types.Object, q types.Qualifier) string {
 			return "(" + types.TypeString(recv.Type(), q) + ")." + fn.Name()
 		}
 	}
+
 	if prefix := q(obj.Pkg()); prefix != "" {
 		return prefix + "." + obj.Name()
 	}
+
 	return obj.Name()
 }
 
@@ -632,6 +692,7 @@ func TypeKind(tn *types.TypeName) string {
 	if tn.IsAlias() {
 		return "alias"
 	}
+
 	switch tn.Type().Underlying().(type) {
 	case *types.Struct:
 		return "struct"
@@ -646,6 +707,7 @@ func TypeKind(tn *types.TypeName) string {
 	case *types.Basic:
 		return types.TypeString(tn.Type().Underlying(), nil)
 	}
+
 	return ""
 }
 
@@ -655,6 +717,7 @@ func containsLabel(ns []*tree.Node, label string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -662,5 +725,6 @@ func plural(n int) string {
 	if n == 1 {
 		return ""
 	}
+
 	return "s"
 }

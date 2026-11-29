@@ -62,13 +62,16 @@ local function module_of()
 	if not root and vim.api.nvim_buf_get_name(0) == "" then
 		root = vim.fs.root(vim.uv.cwd(), "go.mod")
 	end
+
 	if not root then
 		return nil, "not inside a Go module (no go.mod above this file)"
 	end
+
 	local path
 	for _, line in ipairs(vim.fn.readfile(root .. "/go.mod", "", 50)) do
 		path = path or line:match("^module%s+(%S+)")
 	end
+
 	return root, path
 end
 
@@ -85,9 +88,11 @@ function M.bin_version(bin)
 		return nil,
 			("%s not found; install it with `%s` (with lazy.nvim, `:Lazy build wayfinder`)"):format(bin, M.install)
 	end
+
 	local ok, res = pcall(function()
 		return vim.system({ bin, "version" }, { text = true }):wait(5000)
 	end)
+
 	local out = ok and res and res.code == 0 and res.stdout or ""
 	local ver, proto = out:match("wayfinder%-go (%S+) %(protocol (%d+)%)")
 	if not ver then
@@ -97,6 +102,7 @@ function M.bin_version(bin)
 				M.install
 			)
 	end
+
 	return { version = ver, protocol = tonumber(proto) }
 end
 
@@ -107,11 +113,13 @@ local function check_bin()
 	if checked == M.config.bin then
 		return true
 	end
+
 	local v, err = M.bin_version()
 	if not v then
 		notify(err, vim.log.levels.ERROR)
 		return false
 	end
+
 	if v.protocol ~= M.protocol then
 		local which = v.protocol < M.protocol and "older" or "newer"
 		notify(
@@ -127,6 +135,7 @@ local function check_bin()
 		)
 		return false
 	end
+
 	checked = M.config.bin
 	return true
 end
@@ -152,6 +161,7 @@ local function show(doc, title, root, run, opts)
 	if opts.on_open then
 		opts.on_open(viewer)
 	end
+
 	return viewer
 end
 
@@ -162,14 +172,17 @@ local function flow(root, module, opts)
 	if vim.bo[buf].filetype ~= "go" then
 		return notify("flow starts at the function under the cursor in a Go file", vim.log.levels.WARN)
 	end
+
 	if not require("wayfinder.calls").client(root) then
 		return notify("flow needs gopls running for this module", vim.log.levels.WARN)
 	end
+
 	local cursor = vim.api.nvim_win_get_cursor(0)
 	local line, name = require("wayfinder.sidebar").enclosing(buf, cursor[1] - 1, cursor[2])
 	if not line or not name then
 		return notify("the cursor is not in a function", vim.log.levels.WARN)
 	end
+
 	local text = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
 	local col = (text:find(name, 1, true) or 1)
 	local file = vim.api.nvim_buf_get_name(buf)
@@ -211,25 +224,31 @@ function M.run(view, opts)
 	if not vim.tbl_contains(M.views, view) then
 		return notify(("unknown view %q (have: %s)"):format(view, table.concat(M.views, ", ")), vim.log.levels.ERROR)
 	end
+
 	if opts.layout and not vim.tbl_contains(M.layouts, opts.layout) then
 		return notify(
 			("unknown layout %q (have: %s)"):format(opts.layout, table.concat(M.layouts, ", ")),
 			vim.log.levels.ERROR
 		)
 	end
+
 	if not check_bin() then
 		return
 	end
+
 	if view == "objects" then
 		return require("wayfinder.sidebar").toggle(M.config.sidebar)
 	end
+
 	if view == "pkgs" then
 		return M.pick_package(opts)
 	end
+
 	local root, module = module_of()
 	if not root then
 		return notify(module, vim.log.levels.WARN)
 	end
+
 	if view == "flow" then
 		return flow(root, module, opts)
 	end
@@ -243,6 +262,7 @@ function M.run(view, opts)
 			local file = vim.api.nvim_buf_get_name(0)
 			target = file ~= "" and vim.fn.fnamemodify(file, ":p:h") or root
 		end
+
 		args[2] = target
 		-- one package: its groups are where to start
 		expand = math.max(expand or 0, 1)
@@ -250,23 +270,28 @@ function M.run(view, opts)
 		-- the commands and the top of the package tree
 		expand = math.max(expand or 0, 1)
 	end
+
 	notify(("reading %s of %s…"):format(view, vim.fn.fnamemodify(root, ":~")))
 	require("wayfinder.cli").run(M.config.bin, args, root, function(doc, err)
 		if not doc then
 			return notify(err, vim.log.levels.ERROR)
 		end
+
 		for _, w in ipairs(doc.warnings or {}) do
 			notify(w, vim.log.levels.WARN)
 		end
+
 		if #(doc.roots or {}) == 0 then
 			return notify(("nothing to show for %s in %s"):format(view, vim.fn.fnamemodify(root, ":~")))
 		end
+
 		local title = view
 		if view == "pkg" then
 			title = "pkg " .. doc.roots[1].label
 		elseif view == "module" then
 			title = doc.module
 		end
+
 		show(doc, title, root, { view = view, target = target, expand = expand }, opts)
 	end)
 end
@@ -279,6 +304,7 @@ function M.navigate(view, opts, from)
 		history[#history + 1] = { view = from.run.view, opts = from.run.opts, position = from.position() }
 		from.close()
 	end
+
 	M.run(view, opts)
 end
 
@@ -294,9 +320,11 @@ function M.back(from)
 	if not last then
 		return notify("nothing to go back to")
 	end
+
 	if from then
 		from.close()
 	end
+
 	local opts = vim.tbl_extend("force", last.opts or {}, {
 		on_open = function(v)
 			v.restore(last.position)
@@ -315,6 +343,7 @@ function M.pick_package(opts)
 	if not dir then
 		return notify(why, vim.log.levels.WARN)
 	end
+
 	vim.system(
 		{ M.config.bin, "pkgs", "-C", dir },
 		{ text = true },
@@ -323,16 +352,19 @@ function M.pick_package(opts)
 				local err = vim.trim(res.stderr or "")
 				return notify(err ~= "" and err or ("exited with " .. res.code), vim.log.levels.ERROR)
 			end
+
 			local ok, graph = pcall(vim.json.decode, res.stdout, { luanil = { object = true, array = true } })
 			if not ok then
 				return notify("could not read the CLI's output: " .. graph, vim.log.levels.ERROR)
 			end
+
 			local entries = {}
 			for _, p in ipairs(graph.packages or {}) do
 				local rel = p.path
 				if rel ~= graph.module then
 					rel = rel:gsub("^" .. vim.pesc(graph.module) .. "/", "")
 				end
+
 				entries[#entries + 1] = {
 					path = p.path,
 					rel = rel,
@@ -346,18 +378,22 @@ function M.pick_package(opts)
 					file = p.files and p.files[1],
 				}
 			end
+
 			-- the most imported first: the packages the rest is built on
 			table.sort(entries, function(a, b)
 				if a.importers ~= b.importers then
 					return a.importers > b.importers
 				end
+
 				return a.rel < b.rel
 			end)
+
 			local function open(e)
 				if e then
 					M.run("pkg", vim.tbl_extend("force", opts, { target = e.path }))
 				end
 			end
+
 			local has, pickers = pcall(require, "telescope.pickers")
 			if not has then
 				return vim.ui.select(entries, {
@@ -367,6 +403,7 @@ function M.pick_package(opts)
 					end,
 				}, open)
 			end
+
 			local finders = require("telescope.finders")
 			local conf = require("telescope.config").values
 			local actions = require("telescope.actions")
@@ -403,6 +440,7 @@ function M.pick_package(opts)
 							actions.close(buf)
 							open(sel and sel.value)
 						end)
+
 						return true
 					end,
 				})

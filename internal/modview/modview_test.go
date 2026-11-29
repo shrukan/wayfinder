@@ -14,12 +14,15 @@ func render(b *strings.Builder, n *tree.Node, depth int) {
 	if n.Pkg != "" {
 		fmt.Fprintf(b, " · %s", n.Pkg)
 	}
+
 	if len(n.Badges) > 0 {
 		fmt.Fprintf(b, " [%s]", strings.Join(n.Badges, ", "))
 	}
+
 	if len(n.Expand) > 0 {
 		fmt.Fprintf(b, " <%s>", strings.Join(n.Expand, " "))
 	}
+
 	b.WriteString("\n")
 	for _, c := range n.Children {
 		render(b, c, depth+1)
@@ -32,10 +35,12 @@ func load(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var b strings.Builder
 	for _, r := range doc.Roots {
 		render(&b, r, 0)
 	}
+
 	return b.String()
 }
 
@@ -61,6 +66,7 @@ func TestCommandsAndDirectories(t *testing.T) {
 	if !strings.HasPrefix(got, "group commands <cmds>\n") {
 		t.Errorf("no commands first:\n%s", got)
 	}
+
 	if !strings.Contains(got, "  dir v3app/ [2 packages, ") || !strings.Contains(got, " lines]\n    package v3app · main") ||
 		!strings.Contains(got, "    package sub ") {
 		t.Errorf("v3app is not a directory with its package and sub:\n%s", got)

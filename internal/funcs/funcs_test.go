@@ -63,17 +63,20 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	file := filepath.Join(dir, "flowapp", "main.go")
 	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	lineOf := func(prefix string) int {
 		for i, l := range strings.Split(string(src), "\n") {
 			if strings.HasPrefix(l, prefix) {
 				return i + 1
 			}
 		}
+
 		t.Fatalf("no line starts with %q", prefix)
 		return 0
 	}
@@ -91,9 +94,11 @@ func TestLoad(t *testing.T) {
 		if f.Error != "" {
 			t.Fatalf("%s:%d: %s", f.File, f.Line, f.Error)
 		}
+
 		fmt.Fprintf(&b, "%s | %s | %s\n", f.Name, f.Short, f.Signature)
 		render(&b, f.Objects, 1)
 	}
+
 	if got := "\n" + b.String(); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -110,9 +115,11 @@ func render(b *strings.Builder, n *tree.Node, depth int) {
 	if n.Detail != "" {
 		fmt.Fprintf(b, " — %s", n.Detail)
 	}
+
 	if len(n.Badges) > 0 {
 		fmt.Fprintf(b, " [%s]", strings.Join(n.Badges, ", "))
 	}
+
 	b.WriteString("\n")
 	for _, c := range n.Children {
 		render(b, c, depth+1)

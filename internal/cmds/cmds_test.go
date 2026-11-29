@@ -85,14 +85,17 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	// start in a subdirectory: the tree must cover the whole module
 	doc, err := Load(context.Background(), filepath.Join(dir, "v3app", "sub"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(doc.Warnings) > 0 {
 		t.Errorf("warnings: %v", doc.Warnings)
 	}
+
 	if doc.Module != "example.com/cmdsmod" {
 		t.Errorf("module = %q", doc.Module)
 	}
@@ -101,6 +104,7 @@ func TestLoad(t *testing.T) {
 	for _, r := range doc.Roots {
 		render(&b, r, 0, dir)
 	}
+
 	if got := "\n" + b.String(); got != want {
 		t.Errorf("tree:\n%s\nwant:\n%s", got, want)
 	}
@@ -111,16 +115,20 @@ func render(b *strings.Builder, n *tree.Node, depth int, root string) {
 	if n.Detail != "" {
 		fmt.Fprintf(b, " — %s", n.Detail)
 	}
+
 	if len(n.Badges) > 0 {
 		fmt.Fprintf(b, " [%s]", strings.Join(n.Badges, ", "))
 	}
+
 	if n.Loc != nil {
 		rel, _ := filepath.Rel(root, n.Loc.File)
 		fmt.Fprintf(b, " @%s:%d", filepath.ToSlash(rel), n.Loc.Line)
 	}
+
 	if n.Doc != "" {
 		fmt.Fprintf(b, " doc=%q", n.Doc)
 	}
+
 	b.WriteString("\n")
 	for _, c := range n.Children {
 		render(b, c, depth+1, root)

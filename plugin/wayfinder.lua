@@ -1,6 +1,7 @@
 if vim.g.loaded_wayfinder then
 	return
 end
+
 vim.g.loaded_wayfinder = true
 
 -- client:request() and friends: older Neovims would fail in the middle of
@@ -24,6 +25,7 @@ vim.api.nvim_create_user_command("Wayfinder", function(o)
 			opts.target = arg
 		end
 	end
+
 	wf.run(o.fargs[1], opts)
 end, {
 	nargs = "*",

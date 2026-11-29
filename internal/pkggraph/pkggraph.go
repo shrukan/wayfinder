@@ -36,10 +36,12 @@ func Load(ctx context.Context, dir string) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	listed, err := golist.List(ctx, root, false)
 	if err != nil {
 		return nil, err
 	}
+
 	return Build(listed), nil
 }
 
@@ -53,6 +55,7 @@ func Build(listed []golist.Package) *Graph {
 		if lp.Module == nil || !lp.Module.Main {
 			continue
 		}
+
 		g.Module = lp.Module.Path
 
 		p := &Package{
@@ -68,9 +71,11 @@ func Build(listed []golist.Package) *Graph {
 			// absolute, so the editor can open them without knowing the root
 			p.Files = append(p.Files, filepath.Join(lp.Dir, f))
 		}
+
 		if lp.Error != nil {
 			p.Error = lp.Error.Err
 		}
+
 		p.Imports = append(p.Imports, lp.Imports...)
 		inModule[p.Path] = p
 	}
@@ -82,9 +87,11 @@ func Build(listed []golist.Package) *Graph {
 			if !ok {
 				continue
 			}
+
 			kept = append(kept, imp)
 			dep.Importers = append(dep.Importers, p.Path)
 		}
+
 		p.Imports = kept
 	}
 
@@ -93,6 +100,7 @@ func Build(listed []golist.Package) *Graph {
 		sort.Strings(p.Importers)
 		g.Packages = append(g.Packages, *p)
 	}
+
 	sort.Slice(g.Packages, func(i, j int) bool { return g.Packages[i].Path < g.Packages[j].Path })
 	return g
 }

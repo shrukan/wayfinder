@@ -29,10 +29,12 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	listed, err := golist.List(ctx, root, false)
 	if err != nil {
 		return nil, err
 	}
+
 	return Build(listed), nil
 }
 
@@ -57,6 +59,7 @@ func Build(listed []golist.Package) *tree.Doc {
 		rel = strings.TrimPrefix(rel, "/")
 		top.add(splitPath(rel), p, g.Module)
 	}
+
 	doc.Roots = append(doc.Roots, &tree.Node{
 		Label:    fmt.Sprintf("packages (%d)", len(g.Packages)),
 		Kind:     "group",
@@ -70,6 +73,7 @@ func usesCLI(listed []golist.Package) bool {
 		if lp.Module == nil || !lp.Module.Main {
 			continue
 		}
+
 		for _, imp := range lp.Imports {
 			for _, lib := range cliLibraries {
 				if imp == lib || strings.HasPrefix(imp, lib+"/") {
@@ -78,6 +82,7 @@ func usesCLI(listed []golist.Package) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -85,6 +90,7 @@ func splitPath(rel string) []string {
 	if rel == "" {
 		return nil
 	}
+
 	return strings.Split(rel, "/")
 }
 
@@ -102,14 +108,17 @@ func (d *dir) add(segs []string, p *pkggraph.Package, module string) {
 		d.pkg, d.module = p, module
 		return
 	}
+
 	if d.subs == nil {
 		d.subs = map[string]*dir{}
 	}
+
 	sub := d.subs[segs[0]]
 	if sub == nil {
 		sub = &dir{name: segs[0]}
 		d.subs[segs[0]] = sub
 	}
+
 	sub.add(segs[1:], p, module)
 }
 
@@ -121,9 +130,11 @@ func (d *dir) weight() int {
 	if d.pkg != nil {
 		w += 1 + len(d.pkg.Importers)
 	}
+
 	for _, sub := range d.subs {
 		w += sub.weight()
 	}
+
 	return w
 }
 
@@ -134,9 +145,11 @@ func (d *dir) lines() int {
 	if d.pkg != nil {
 		n += packageLines(d.pkg)
 	}
+
 	for _, sub := range d.subs {
 		n += sub.lines()
 	}
+
 	return n
 }
 
@@ -147,11 +160,13 @@ func packageLines(p *pkggraph.Package) int {
 		if err != nil {
 			continue
 		}
+
 		n += bytes.Count(data, []byte("\n"))
 		if len(data) > 0 && data[len(data)-1] != '\n' {
 			n++
 		}
 	}
+
 	return n
 }
 
@@ -163,6 +178,7 @@ func size(lines int) string {
 	case lines >= 1000:
 		return fmt.Sprintf("%.1fk lines", float64(lines)/1000)
 	}
+
 	return fmt.Sprintf("%d line%s", lines, plural(lines))
 }
 
@@ -171,9 +187,11 @@ func (d *dir) count() int {
 	if d.pkg != nil {
 		n++
 	}
+
 	for _, sub := range d.subs {
 		n += sub.count()
 	}
+
 	return n
 }
 
@@ -185,6 +203,7 @@ func (d *dir) nodes() []*tree.Node {
 	if d.pkg != nil {
 		out = append(out, packageNode(d.pkg, d.module))
 	}
+
 	type entry struct {
 		label  string
 		sub    *dir
@@ -199,12 +218,15 @@ func (d *dir) nodes() []*tree.Node {
 				sub = s
 			}
 		}
+
 		entries = append(entries, entry{label, sub, sub.weight()})
 	}
+
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].weight != entries[j].weight {
 			return entries[i].weight > entries[j].weight
 		}
+
 		return entries[i].label < entries[j].label
 	})
 	for _, e := range entries {
@@ -215,6 +237,7 @@ func (d *dir) nodes() []*tree.Node {
 			out = append(out, n)
 			continue
 		}
+
 		n := e.sub.count()
 		out = append(out, &tree.Node{
 			Label:    e.label + "/",
@@ -223,6 +246,7 @@ func (d *dir) nodes() []*tree.Node {
 			Children: e.sub.nodes(),
 		})
 	}
+
 	return out
 }
 
@@ -230,6 +254,7 @@ func plural(n int) string {
 	if n == 1 {
 		return ""
 	}
+
 	return "s"
 }
 
@@ -240,6 +265,7 @@ func packageNode(p *pkggraph.Package, module string) *tree.Node {
 	if p.Path == module {
 		label = p.Path
 	}
+
 	n := &tree.Node{
 		Label:  label,
 		Kind:   "package",
@@ -254,11 +280,14 @@ func packageNode(p *pkggraph.Package, module string) *tree.Node {
 	if p.Name != "" && p.Name != filepath.Base(p.Path) {
 		n.Pkg = p.Name
 	}
+
 	if len(p.Files) > 0 {
 		n.Loc = &tree.Loc{File: p.Files[0], Line: 1, Col: 1}
 	}
+
 	if p.Error != "" {
 		n.Badges = append(n.Badges, "error")
 	}
+
 	return n
 }

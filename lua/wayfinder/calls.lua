@@ -17,6 +17,7 @@ function M.client(root)
 			return c
 		end
 	end
+
 	return clients[1]
 end
 
@@ -36,6 +37,7 @@ local function line_text(file, lnum, cache)
 	if buf > 0 and vim.api.nvim_buf_is_loaded(buf) then
 		return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
 	end
+
 	cache[file] = cache[file] or vim.fn.readfile(file)
 	return cache[file][lnum] or ""
 end
@@ -47,6 +49,7 @@ local function label(name, decl)
 	if not recv then
 		return name
 	end
+
 	local typ = vim.trim(recv):match("([%*%w_%.%[%]]+)$") or recv
 	return "(" .. typ .. ")." .. name
 end
@@ -64,8 +67,10 @@ local function short_detail(detail, module)
 		if path == module then
 			return "."
 		end
+
 		path = path:gsub("^" .. vim.pesc(module) .. "/", "")
 	end
+
 	return path
 end
 
@@ -91,9 +96,11 @@ local function call_item(target, ctx, cache, extra)
 		item.badges[#item.badges + 1] = "interface"
 		item.interface = true
 	end
+
 	for k, val in pairs(extra or {}) do
 		item[k] = val
 	end
+
 	return item
 end
 
@@ -106,6 +113,7 @@ local function type_item(file, pos, ctx)
 	if ctx.root and dir:sub(1, #ctx.root + 1) == ctx.root .. "/" then
 		dir = dir:sub(#ctx.root + 2)
 	end
+
 	return {
 		label = name,
 		kind = "type",
@@ -126,6 +134,7 @@ local function implementations(client, item, ctx, cb)
 	else
 		return cb({})
 	end
+
 	request(client, "textDocument/implementation", {
 		textDocument = { uri = uri },
 		position = position,
@@ -133,14 +142,17 @@ local function implementations(client, item, ctx, cb)
 		if err then
 			return cb(nil, err.message)
 		end
+
 		locs = locs or {}
 		local out, pending, cache = {}, 0, {}
 		local function done()
 			table.sort(out, function(a, b)
 				return a.label < b.label
 			end)
+
 			cb(out)
 		end
+
 		for _, l in ipairs(locs) do
 			local file = vim.uri_to_fname(l.uri or l.targetUri)
 			if inside(file, ctx.root) then
@@ -157,6 +169,7 @@ local function implementations(client, item, ctx, cb)
 					else
 						out[#out + 1] = type_item(file, start, ctx)
 					end
+
 					pending = pending - 1
 					if pending == 0 then
 						done()
@@ -164,6 +177,7 @@ local function implementations(client, item, ctx, cb)
 				end)
 			end
 		end
+
 		if pending == 0 then
 			done()
 		end
@@ -175,6 +189,7 @@ local function outgoing(client, hierarchy, ctx, cb)
 		if err then
 			return cb(nil, err.message)
 		end
+
 		local out, outside, cache = {}, 0, {}
 		for _, c in ipairs(calls or {}) do
 			local file = vim.uri_to_fname(c.to.uri)
@@ -184,21 +199,25 @@ local function outgoing(client, hierarchy, ctx, cb)
 				if #c.fromRanges > 1 then
 					table.insert(item.badges, 1, "×" .. #c.fromRanges)
 				end
+
 				out[#out + 1] = item
 			else
 				outside = outside + 1
 			end
 		end
+
 		-- in the order the calls appear in the body: reading order
 		table.sort(out, function(a, b)
 			return a.order < b.order
 		end)
+
 		if outside > 0 then
 			out[#out + 1] = {
 				label = ("%d call%s outside the module"):format(outside, outside == 1 and "" or "s"),
 				kind = "outside",
 			}
 		end
+
 		cb(out)
 	end)
 end
@@ -212,16 +231,20 @@ function M.children(item, ctx, cb)
 	if not client then
 		return cb(nil, "gopls is not running for this module; open one of its Go files first")
 	end
+
 	if item.interface then
 		return implementations(client, item, ctx, cb)
 	end
+
 	if item.hierarchy then
 		return outgoing(client, item.hierarchy, ctx, cb)
 	end
+
 	local loc = item.loc
 	if not loc then
 		return cb({})
 	end
+
 	request(client, "textDocument/prepareCallHierarchy", {
 		textDocument = { uri = vim.uri_from_fname(loc.file) },
 		position = { line = loc.line - 1, character = math.max(loc.col - 1, 0) },
@@ -229,9 +252,11 @@ function M.children(item, ctx, cb)
 		if err then
 			return cb(nil, err.message)
 		end
+
 		if not (items and items[1]) then
 			return cb({})
 		end
+
 		item.hierarchy = items[1]
 		outgoing(client, items[1], ctx, cb)
 	end)
@@ -243,10 +268,12 @@ local function hierarchy_of(client, item, cb)
 	if item.hierarchy then
 		return cb(item.hierarchy)
 	end
+
 	local loc = item.loc
 	if not loc then
 		return cb(nil, "this entry has no place in the code")
 	end
+
 	request(client, "textDocument/prepareCallHierarchy", {
 		textDocument = { uri = vim.uri_from_fname(loc.file) },
 		position = { line = loc.line - 1, character = math.max(loc.col - 1, 0) },
@@ -254,9 +281,11 @@ local function hierarchy_of(client, item, cb)
 		if err then
 			return cb(nil, err.message)
 		end
+
 		if not (items and items[1]) then
 			return cb(nil, "gopls knows no function here")
 		end
+
 		item.hierarchy = items[1]
 		cb(items[1])
 	end)
@@ -271,14 +300,17 @@ function M.callers(item, ctx, cb)
 	if not client then
 		return cb(nil, "gopls is not running for this module; open one of its Go files first")
 	end
+
 	hierarchy_of(client, item, function(h, err)
 		if not h then
 			return cb(nil, err)
 		end
+
 		request(client, "callHierarchy/incomingCalls", { item = h }, function(e, calls)
 			if e then
 				return cb(nil, e.message)
 			end
+
 			local out, cache = {}, {}
 			for _, c in ipairs(calls or {}) do
 				local file = vim.uri_to_fname(c.from.uri)
@@ -287,15 +319,19 @@ function M.callers(item, ctx, cb)
 					if #c.fromRanges > 1 then
 						table.insert(caller.badges, 1, "×" .. #c.fromRanges)
 					end
+
 					out[#out + 1] = caller
 				end
 			end
+
 			table.sort(out, function(a, b)
 				if a.loc.file ~= b.loc.file then
 					return a.loc.file < b.loc.file
 				end
+
 				return a.loc.line < b.loc.line
 			end)
+
 			cb(out)
 		end)
 	end)
