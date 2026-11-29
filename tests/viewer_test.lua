@@ -15,6 +15,7 @@ vim.cmd("runtime plugin/wayfinder.lua")
 for _, dir in ipairs(vim.split(os.getenv("GO_TS") or "", ",", { trimempty = true })) do
 	vim.opt.rtp:append(vim.fn.expand(dir))
 end
+
 local has_go = pcall(vim.treesitter.get_string_parser, "package x", "go")
 	and pcall(vim.treesitter.query.get, "go", "highlights")
 
@@ -39,6 +40,7 @@ if #vim.api.nvim_list_uis() == 0 then
 			return command(cmd)
 		end
 	end
+
 	vim.api.nvim__redraw = function() end
 	vim.api.nvim_exec2 = function(src, o)
 		return exec2((src:gsub("%f[^\n%z]redraw%f[\n%z]", "")), o)
@@ -75,6 +77,7 @@ local function open(layout, expand)
 	vim.wait(20000, function()
 		return viewer ~= nil
 	end)
+
 	check(viewer ~= nil, (layout or "default") .. ": the view did not open")
 	return viewer
 end
@@ -94,6 +97,7 @@ local function marked_in(buf)
 	for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
 		found[m[4].hl_group] = true
 	end
+
 	return found
 end
 
@@ -124,6 +128,7 @@ do
 		local function text(pattern)
 			return vim.api.nvim_buf_get_lines(v.bufnr, line_of(v.bufnr, pattern) - 1, line_of(v.bufnr, pattern), false)[1]
 		end
+
 		check(text("tool"):find("· main", 1, true), "pkg: on a root: " .. text("tool"))
 		check(text(" db"):find("· sub", 1, true), "pkg: where it moves: " .. text(" db"))
 		check(not text("migrate"):find("· sub", 1, true), "pkg: not again below: " .. text("migrate"))
@@ -155,6 +160,7 @@ do
 		local count = function()
 			return #vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false)
 		end
+
 		local expanded = count()
 		vim.api.nvim_win_set_cursor(win, { 1, 0 })
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
@@ -211,6 +217,7 @@ do
 		local col = function(w)
 			return vim.api.nvim_win_get_position(w)[2]
 		end
+
 		check(#vim.api.nvim_tabpage_list_wins(0) == 3, "split: one new window")
 		check(col(explorer) < col(v.winid()) and col(v.winid()) < col(source), "split: between explorer and source")
 		vim.api.nvim_win_set_cursor(v.winid(), { 1, 0 })
@@ -234,6 +241,7 @@ do
 		local code_file = function()
 			return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code))
 		end
+
 		check(vim.api.nvim_win_get_config(v.winid()).relative ~= "", "float: the tree is floating")
 		check(code and vim.api.nvim_win_get_config(code).relative ~= "", "float: so is the code pane")
 		check(vim.api.nvim_get_current_win() == v.winid(), "float: the tree has the focus")
@@ -259,6 +267,7 @@ do
 		vim.wait(500, function()
 			return code_file():match("sub.go$") ~= nil
 		end)
+
 		check(code_file():match("v3app/sub/sub.go$"), "float: the pane follows the cursor: " .. code_file())
 		check(vim.api.nvim_win_get_cursor(code)[1] == run_line, "float: at the handler's line")
 		check(vim.api.nvim_get_current_win() == v.winid(), "float: following does not take the focus")
@@ -301,6 +310,7 @@ do
 		vim.wait(10000, function()
 			return vim.api.nvim_get_current_win() ~= v.winid()
 		end)
+
 		check(vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("run", 1, true), "K: the entry in a float")
 		vim.api.nvim_feedkeys("K", "x", false)
 		vim.wait(50)
@@ -347,11 +357,20 @@ do
 	vim.cmd.edit(mod .. "/v3app/main.go")
 	-- unloaded here, so the pane has to load it while the other one holds it
 	vim.cmd("silent! bwipeout! " .. vim.fn.fnameescape(mod .. "/v3app/sub/sub.go"))
-	local other = vim.fn.jobstart({ "nvim", "--headless", "--clean", mod .. "/v3app/sub/sub.go" })
+	-- it quits by itself, so a test run that dies cannot leave it behind
+	local other = vim.fn.jobstart({
+		"nvim",
+		"--headless",
+		"--clean",
+		"-c",
+		"call timer_start(120000, {-> execute('qa!')})",
+		mod .. "/v3app/sub/sub.go",
+	})
 	local swapdir = vim.fn.stdpath("state") .. "/swap"
 	vim.wait(5000, function()
 		return #vim.fn.glob(swapdir .. "/*sub.go.sw*", false, true) > 0
 	end)
+
 	local v = open(nil)
 	if v then
 		v.expand_all()
@@ -363,6 +382,7 @@ do
 		check(vim.fn.maparg("?", "n", false, true).buffer == 1, "swap: the tree keeps its keys")
 		v.close()
 	end
+
 	vim.fn.jobstop(other)
 	vim.cmd("silent! bwipeout! " .. vim.fn.fnameescape(mod .. "/v3app/sub/sub.go"))
 end
@@ -377,6 +397,7 @@ if vim.fn.executable("gopls") == 1 then
 		local c = vim.lsp.get_client_by_id(id)
 		return c and c.initialized
 	end)
+
 	local v = open(nil)
 	if v then
 		local buf = v.bufnr
@@ -386,13 +407,16 @@ if vim.fn.executable("gopls") == 1 then
 			if l then
 				vim.api.nvim_win_set_cursor(v.winid(), { l, 0 })
 			end
+
 			return l ~= nil
 		end
+
 		local function open_here(wait_for)
 			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 			vim.wait(30000, function()
 				return line_of(buf, wait_for) ~= nil
 			end)
+
 			check(line_of(buf, wait_for) ~= nil, "calls: expanding shows " .. wait_for)
 		end
 
@@ -405,6 +429,7 @@ if vim.fn.executable("gopls") == 1 then
 				local l = line_of(buf, pattern)
 				return l and vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
 			end
+
 			check(
 				text_of("main.run"):find("main.run(context.Context, *cli.Command) error", 1, true),
 				"sig: the handler's, straight from cmds: " .. text_of("main.run")
@@ -413,6 +438,7 @@ if vim.fn.executable("gopls") == 1 then
 			vim.wait(20000, function()
 				return text_of("󰊕 pick"):find("pick(bool) main.Store", 1, true) ~= nil
 			end)
+
 			check(
 				text_of("󰊕 pick"):find("pick(bool) main.Store", 1, true),
 				"sig: a call's, a moment later: " .. text_of("󰊕 pick")
@@ -425,18 +451,21 @@ if vim.fn.executable("gopls") == 1 then
 				return cw and table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(cw), 0, -1, false), "\n")
 					or ""
 			end
+
 			-- a float this tall shows the objects above the code from the start
 			local function objects_text()
 				local ow = v.objects_win()
 				return ow and table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(ow), 0, -1, false), "\n")
 					or ""
 			end
+
 			check(v.mode == "both" and v.objects_win() ~= nil, "both: objects above the code at first")
 			vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, "main.run"), 0 })
 			vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
 			vim.wait(20000, function()
 				return objects_text():find("parameters (2)", 1, true) ~= nil
 			end)
+
 			check(objects_text():find("parameters (2)", 1, true), "both: the objects of the entry")
 			check(name_in(v.code_win()):match("flowapp/main.go$"), "both: the code below: " .. name_in(v.code_win()))
 			check(
@@ -452,6 +481,7 @@ if vim.fn.executable("gopls") == 1 then
 					vim.api.nvim_win_set_cursor(0, { i, 0 })
 				end
 			end
+
 			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 			check(vim.api.nvim_get_current_win() == v.objects_win(), "both: Enter keeps the cursor in the objects")
 			check(
@@ -475,6 +505,7 @@ if vim.fn.executable("gopls") == 1 then
 			vim.wait(20000, function()
 				return pane_text():find("parameters (2)", 1, true) ~= nil
 			end)
+
 			check(v.mode == "objects" and v.objects_win() == nil, "objects: O shows them alone")
 			check(vim.api.nvim_get_current_win() == v.winid(), "objects: O keeps the focus in the tree")
 			for _, group in ipairs({
@@ -486,6 +517,7 @@ if vim.fn.executable("gopls") == 1 then
 			}) do
 				check(pane_text():find(group, 1, true), "objects: group " .. group)
 			end
+
 			check(pane_text():find("onSaved", 1, true), "objects: groups open, a function used as a value")
 			check(
 				pane_text():find("Store is implemented twice;", 1, true),
@@ -497,6 +529,7 @@ if vim.fn.executable("gopls") == 1 then
 			for _, m in ipairs(vim.api.nvim_buf_get_extmarks(v.objects_bufnr, -1, 0, -1, { details = true })) do
 				groups[m[4].hl_group or ""] = true
 			end
+
 			if has_go then
 				check(groups["@type.go"] and groups["@variable.parameter.go"], "objects: Go's colours")
 				check(
@@ -506,11 +539,13 @@ if vim.fn.executable("gopls") == 1 then
 			else
 				check(groups.WayfinderType and groups.WayfinderParam, "objects: the viewer's colours")
 			end
+
 			vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, "󰊕 pick"), 0 })
 			vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
 			vim.wait(20000, function()
 				return pane_text():find("memory bool", 1, true) ~= nil
 			end)
+
 			check(pane_text():find("memory bool", 1, true), "objects: the pane follows the cursor")
 
 			-- into the objects, Enter on one shows its definition there
@@ -519,6 +554,7 @@ if vim.fn.executable("gopls") == 1 then
 			vim.wait(2000, function()
 				return pane_text():find("onSaved", 1, true) ~= nil
 			end)
+
 			vim.api.nvim_feedkeys(vim.keycode("<C-l>"), "x", false)
 			check(vim.api.nvim_get_current_win() == v.code_win(), "objects: <C-l> goes into the pane")
 			for i, l in ipairs(vim.api.nvim_buf_get_lines(0, 0, -1, false)) do
@@ -526,6 +562,7 @@ if vim.fn.executable("gopls") == 1 then
 					vim.api.nvim_win_set_cursor(0, { i, 0 })
 				end
 			end
+
 			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 			check(name():match("flowapp/main.go$"), "objects: Enter shows the definition: " .. name())
 			check(vim.api.nvim_get_current_line():find("func onSaved", 1, true), "objects: at onSaved")
@@ -553,6 +590,7 @@ if vim.fn.executable("gopls") == 1 then
 			vim.wait(5000, function()
 				return vim.bo.filetype ~= "wayfinder"
 			end)
+
 			local shown = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
 			check(shown:find("func run(ctx context.Context, c *cli.Command) error", 1, true), "K: the full signature")
 			local marked = marked_in(0)
@@ -588,8 +626,10 @@ if vim.fn.executable("gopls") == 1 then
 				"calls: path " .. v.path()
 			)
 		end
+
 		v.close()
 	end
+
 	vim.lsp.get_client_by_id(id):stop(true)
 end
 
@@ -641,8 +681,10 @@ do
 					return cb(e)
 				end
 			end
+
 			cb(nil)
 		end
+
 		vim.api.nvim_feedkeys("/", "x", false)
 		vim.wait(200)
 		vim.ui.select = select
@@ -651,6 +693,7 @@ do
 		for _, e in ipairs(offered or {}) do
 			by_pkg = by_pkg or (e.path == "tool › db" and e.where == " · sub")
 		end
+
 		check(by_pkg, "search: a command with its package")
 		-- what comes first: a command by name, then functions and a package's
 		-- commands, then commands by what they do, then flags
@@ -686,6 +729,7 @@ do
 		local function first()
 			return vim.api.nvim_buf_get_lines(v.bufnr, 0, 1, false)[1]
 		end
+
 		check(not v.compact() and first():find("a v3 tool", 1, true), "details: full on a wide screen: " .. first())
 		vim.api.nvim_feedkeys("D", "x", false)
 		check(v.compact() and not first():find("a v3 tool", 1, true), "details: D makes them compact: " .. first())
@@ -694,6 +738,7 @@ do
 		check(first():find("a v3 tool", 1, true), "details: D brings them back")
 		v.close()
 	end
+
 	vim.o.columns = 150
 	vim.cmd.edit(mod .. "/v3app/main.go")
 	v = open(nil)
@@ -701,6 +746,7 @@ do
 		check(v.compact() and v.code_win() ~= nil, "details: compact where the tree is narrow, beside the pane")
 		v.close()
 	end
+
 	vim.o.columns = 200
 end
 
@@ -719,6 +765,7 @@ do
 		)
 		v.close()
 	end
+
 	vim.o.columns = 200
 end
 
@@ -737,6 +784,7 @@ do
 		check(v.mode == "code", "short: O again, the code")
 		v.close()
 	end
+
 	vim.o.lines = 50
 end
 
@@ -754,6 +802,7 @@ do
 	vim.wait(20000, function()
 		return #notes >= 3
 	end)
+
 	check(not opened, "no window for a module without commands")
 	check(#vim.api.nvim_tabpage_list_wins(0) == 1, "still one window")
 	check(
@@ -777,6 +826,7 @@ do
 			return c and c.initialized
 		end)
 	end
+
 	local function open_pkg(target)
 		local viewer
 		wayfinder.run("pkg", {
@@ -788,8 +838,10 @@ do
 		vim.wait(20000, function()
 			return viewer ~= nil
 		end)
+
 		return viewer
 	end
+
 	local v = open_pkg()
 	check(v ~= nil, "pkg: the view did not open")
 	if v then
@@ -797,6 +849,7 @@ do
 		local function lines()
 			return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 		end
+
 		local function toggle(pattern)
 			local l = line_of(buf, pattern)
 			check(l ~= nil, "pkg: no line with " .. pattern)
@@ -805,6 +858,7 @@ do
 				vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 			end
 		end
+
 		check(
 			lines():find("store", 1, true) and lines():find("keeps values by key", 1, true),
 			"pkg: the package and its doc"
@@ -821,6 +875,7 @@ do
 		}) do
 			check(line_of(buf, g), "pkg: group " .. g)
 		end
+
 		toggle("types (5)")
 		toggle("Disk")
 		check(line_of(buf, "Dir") and lines():find('`json:"dir"`', 1, true), "pkg: a field with its tag")
@@ -857,9 +912,11 @@ do
 			return ow and table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(ow), 0, -1, false), "\n")
 				or ""
 		end
+
 		vim.wait(20000, function()
 			return objects_text():find("parameters (1)", 1, true) ~= nil
 		end)
+
 		check(objects_text():find("parameters (1)", 1, true), "pkg: a function's objects: " .. objects_text())
 
 		if id then
@@ -869,10 +926,12 @@ do
 				return line_of(buf, "Memory", line_of(buf, "implementations")) ~= nil
 					and not lines():find("loading…", 1, true)
 			end)
+
 			local impl = line_of(buf, "implementations")
 			local after = table.concat(vim.api.nvim_buf_get_lines(buf, impl, impl + 3, false), "\n")
 			check(after:find("Disk", 1, true) and after:find("Memory", 1, true), "pkg: the implementations: " .. after)
 		end
+
 		v.close()
 	end
 
@@ -887,8 +946,10 @@ do
 				return cb(e)
 			end
 		end
+
 		cb(nil)
 	end
+
 	wayfinder.run("pkgs", {
 		on_open = function(x)
 			picked = x
@@ -897,6 +958,7 @@ do
 	vim.wait(20000, function()
 		return picked ~= nil
 	end)
+
 	vim.ui.select = select
 	check(offered and #offered == 4, "pkgs: every package offered: " .. vim.inspect(offered))
 	check(
@@ -917,6 +979,7 @@ do
 	if w then
 		w.close()
 	end
+
 	if id then
 		local client = vim.lsp.get_client_by_id(id)
 		if client then
@@ -944,6 +1007,7 @@ do
 		local w = sidebar.win()
 		return w and table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(w), 0, -1, false), "\n") or ""
 	end
+
 	local function into(pattern, wait_for)
 		local l = line_of(0, pattern)
 		vim.api.nvim_win_set_cursor(src, { l + 1, 2 })
@@ -951,8 +1015,10 @@ do
 		vim.wait(20000, function()
 			return text():find(wait_for, 1, true) ~= nil
 		end)
+
 		check(text():find(wait_for, 1, true), "sidebar: inside " .. pattern .. ": " .. text())
 	end
+
 	into("func run(", "parameters (2)")
 	check(text():find("onSaved", 1, true), "sidebar: run's objects")
 	into("func pick(", "memory bool")
@@ -966,6 +1032,7 @@ do
 			vim.api.nvim_win_set_cursor(0, { i, 0 })
 		end
 	end
+
 	vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 	check(vim.api.nvim_get_current_win() == src, "sidebar: Enter goes to the code window")
 	check(vim.api.nvim_get_current_line():find("func onSaved", 1, true), "sidebar: at the definition")
@@ -989,6 +1056,7 @@ do
 			return c and c.initialized
 		end)
 	end
+
 	wayfinder.setup({ bin = assert(os.getenv("WAYFINDER_BIN"), "set WAYFINDER_BIN"), expand = 0 })
 	local function open_view(view, o)
 		local viewer
@@ -1003,8 +1071,10 @@ do
 		vim.wait(20000, function()
 			return viewer ~= nil
 		end)
+
 		return viewer
 	end
+
 	local v = open_view(nil)
 	check(v ~= nil, "module: :Wayfinder alone opens the module")
 	if v then
@@ -1012,6 +1082,7 @@ do
 		local function lines()
 			return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 		end
+
 		local first = vim.api.nvim_buf_get_lines(buf, 0, 2, false)
 		check(first[1]:find("commands", 1, true), "module: the commands first: " .. first[1])
 		check(lines():find("packages (6)", 1, true) and lines():find("flowapp", 1, true), "module: the packages")
@@ -1021,8 +1092,10 @@ do
 			vim.wait(20000, function()
 				return lines():find(text, 1, true) ~= nil
 			end)
+
 			return lines():find(text, 1, true) ~= nil
 		end
+
 		vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, "flowapp"), 0 })
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 		check(wait_for("files (1)"), "module: a package opens into its view: " .. lines():gsub("\n", " | "))
@@ -1045,12 +1118,15 @@ do
 					user(x)
 				end
 			end
+
 			return run(view, o)
 		end
+
 		vim.api.nvim_feedkeys("gp", "x", false)
 		vim.wait(20000, function()
 			return p ~= nil
 		end)
+
 		check(p and p.run.view == "pkg", "gp: the package's view opens")
 		check(not vim.api.nvim_buf_is_valid(buf), "gp: the module view closed")
 		local back
@@ -1062,16 +1138,19 @@ do
 			back = p
 			return p ~= nil and p.run.view == "module"
 		end)
+
 		check(back and back.run.view == "module", "back: the module view again")
 		if back then
 			vim.wait(20000, function()
 				return vim.deep_equal(back.position(), before)
 			end)
+
 			check(
 				vim.deep_equal(back.position(), before),
 				"back: where the cursor was: " .. vim.inspect(back.position())
 			)
 		end
+
 		wayfinder.run = run
 
 		-- gr: who calls a function, from gopls
@@ -1080,28 +1159,33 @@ do
 			local function blines()
 				return table.concat(vim.api.nvim_buf_get_lines(bbuf, 0, -1, false), "\n")
 			end
+
 			-- the package the cursor came back to opens, then its file
 			local function open_line(text)
 				vim.wait(20000, function()
 					return line_of(bbuf, text) ~= nil
 				end)
+
 				if line_of(bbuf, text) then
 					vim.api.nvim_win_set_cursor(back.winid(), { line_of(bbuf, text), 0 })
 					vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 				end
 			end
+
 			open_line("flowapp")
 			open_line("files (1)")
 			open_line("main.go")
 			vim.wait(5000, function()
 				return blines():find("(main.Store", 1, true) ~= nil
 			end)
+
 			local l
 			for i, text in ipairs(vim.api.nvim_buf_get_lines(bbuf, 0, -1, false)) do
 				if text:find("save", 1, true) and text:find("(main.Store", 1, true) then
 					l = l or i
 				end
 			end
+
 			check(l ~= nil, "gr: no save in flowapp's files: " .. blines())
 			if l then
 				vim.api.nvim_win_set_cursor(back.winid(), { l, 0 })
@@ -1109,10 +1193,12 @@ do
 				vim.wait(30000, function()
 					return blines():find("callers (1)", 1, true) ~= nil
 				end)
+
 				check(blines():find("callers (1)", 1, true), "gr: save's caller: " .. blines())
 				check(blines():find("run", 1, true), "gr: it is run")
 			end
 		end
+
 		if back then
 			back.close()
 		end
@@ -1130,6 +1216,7 @@ do
 			check(text:find("run", 1, true) and text:find("save", 1, true), "flow: what it calls: " .. text)
 			f.close()
 		end
+
 		local client = vim.lsp.get_client_by_id(id)
 		if client then
 			client:stop(true)
@@ -1158,6 +1245,7 @@ do
 		local function footer()
 			return v.footer_text() or ""
 		end
+
 		vim.api.nvim_win_set_cursor(v.winid(), { line_of(v.bufnr, "tool"), 0 })
 		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = v.bufnr })
 		check(
@@ -1207,5 +1295,6 @@ end
 if failures > 0 then
 	os.exit(1)
 end
+
 print("viewer test ok")
 os.exit(0)

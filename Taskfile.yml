@@ -1,0 +1,60 @@
+# task test   Go tests, then the viewer's tests in a headless Neovim
+# task lint   gofmt, golangci-lint and stylua, checking only
+# task fmt    format Go and Lua
+#
+# The viewer's tests need nui.nvim (cloned into .tests/ unless NUI names a
+# checkout) and use gopls and the Go treesitter grammar where they are there
+# (GO_TS: the directories holding parser/go.so and queries/go). NVIM picks
+# the Neovim to test with.
+version: "3"
+
+vars:
+  NUI: '{{.NUI | default ".tests/nui.nvim"}}'
+  NVIM: '{{.NVIM | default "nvim"}}'
+  BIN: .tests/wayfinder-go
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  test:
+    desc: Go tests, then the viewer's tests
+    cmds:
+      - task: test:go
+      - task: test:nvim
+
+  test:go:
+    desc: the analyzer's tests
+    cmds:
+      - go test ./...
+
+  deps:
+    desc: nui.nvim for the viewer's tests
+    status:
+      - test -d {{.NUI}}
+    cmds:
+      - git clone --depth 1 https://github.com/MunifTanjim/nui.nvim {{.NUI}}
+
+  test:nvim:
+    desc: the viewer's tests in a headless Neovim
+    deps: [deps]
+    cmds:
+      - go build -o {{.BIN}} ./cmd/wayfinder-go
+      - >-
+        WAYFINDER_BIN="$(realpath {{.BIN}})" NUI="$(realpath {{.NUI}})" GO_TS="{{.GO_TS}}"
+        {{.NVIM}} --headless -u NONE -l tests/viewer_test.lua
+
+  lint:
+    desc: gofmt, golangci-lint and stylua, checking only
+    cmds:
+      - test -z "$(gofmt -l cmd internal)"
+      - golangci-lint run ./...
+      - stylua --check lua plugin tests lazy.lua
+
+  fmt:
+    desc: format Go and Lua, and add the blank lines after blocks
+    cmds:
+      - golangci-lint run --fix --enable-only wsl_v5 ./...
+      - gofmt -w cmd internal
+      - stylua lua plugin tests lazy.lua

@@ -1,0 +1,12 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      # only this: a blank line after a block, before the next statement
+      default: none
+      enable:
+        - after-block
