@@ -13,13 +13,31 @@ local function valid()
 	return s.win and vim.api.nvim_win_is_valid(s.win)
 end
 
--- the function around row/col of buf, from the Go treesitter grammar:
--- the line of its name and the name. Without the grammar, the cursor's line
--- (the CLI finds the function spanning it) and no name.
+-- the function around row/col of buf: the line of its name and the name,
+-- from the Go treesitter grammar, or from gofmt's layout without it.
+-- without the grammar: gofmt puts every declaration at the start of a
+-- line, so the function the cursor is in is the nearest `func` line above
+-- it, unless a `}` at the start of a line comes first (then it is between
+-- functions)
+local function enclosing_by_lines(buf, row)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, row + 1, false)
+	for i = #lines, 1, -1 do
+		local text = lines[i]
+		local name = text:match("^func%s*%b()%s*([%w_]+)") or text:match("^func%s+([%w_]+)")
+		if name then
+			return i, name
+		end
+
+		if i ~= #lines and text:match("^}") then
+			return nil
+		end
+	end
+end
+
 local function enclosing(buf, row, col)
 	local ok, parser = pcall(vim.treesitter.get_parser, buf, "go")
 	if not ok or not parser then
-		return row + 1, nil
+		return enclosing_by_lines(buf, row)
 	end
 
 	parser:parse()
@@ -211,11 +229,7 @@ function M.open(opts)
 			return node.id
 		end,
 	})
-	for _, key in ipairs({ "<CR>", "o", "<Tab>" }) do
-		vim.keymap.set("n", key, enter, { buffer = s.buf, nowait = true, silent = true })
-	end
-
-	vim.keymap.set("n", "q", M.close, { buffer = s.buf, nowait = true, silent = true })
+	require("wayfinder.keys").bind(s.buf, "sidebar", { activate = enter, close = M.close })
 	render("objects", { { label = "move into a Go function", kind = "outside" } })
 
 	-- follow the cursor, a moment after it stops, as the viewer's pane does

@@ -41,8 +41,11 @@ tasks:
     deps: [deps]
     cmds:
       - go build -o {{.BIN}} ./cmd/wayfinder-go
+      # its own data and state directories, so nothing installed for your
+      # own Neovim (a Go parser in site/) changes what the tests see, as on CI
       - >-
         WAYFINDER_BIN="$(realpath {{.BIN}})" NUI="$(realpath {{.NUI}})" GO_TS="{{.GO_TS}}"
+        XDG_DATA_HOME="$(realpath .tests)/data" XDG_STATE_HOME="$(realpath .tests)/state"
         {{.NVIM}} --headless -u NONE -l tests/viewer_test.lua
 
   lint:
