@@ -60,7 +60,14 @@ function M.check()
 		health.info("no Go treesitter grammar: objects and signatures use wayfinder's own colours")
 	end
 
-	health.info("icons need a Nerd Font in the terminal")
+	if pcall(require, "which-key") then
+		health.ok("which-key.nvim: lists the keys of each window")
+	else
+		health.info("which-key.nvim not found: ? and g? list the keys")
+	end
+
+	-- the terminal's font cannot be seen from here
+	health.info("icons need a Nerd Font in the terminal (not checkable from Neovim)")
 end
 
 return M
