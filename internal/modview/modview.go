@@ -195,14 +195,22 @@ func (d *dir) count() int {
 	return n
 }
 
-// nodes are d's contents: its own package first, then what is below it,
-// the heaviest first (alphabetical among equals), each chain of
-// directories without a package of its own read as one (src/go/public/).
+// nodes are d's contents: its own package first, then what is below it.
 func (d *dir) nodes() []*tree.Node {
 	var out []*tree.Node
 	if d.pkg != nil {
 		out = append(out, packageNode(d.pkg, d.module))
 	}
+
+	return append(out, d.below()...)
+}
+
+// below is what is in d's directories, the heaviest first (alphabetical
+// among equals), each chain of directories without a package of its own
+// read as one (src/go/public/). A directory with a package is that
+// package, with what is below it after its view.
+func (d *dir) below() []*tree.Node {
+	var out []*tree.Node
 
 	type entry struct {
 		label  string
@@ -230,11 +238,22 @@ func (d *dir) nodes() []*tree.Node {
 		return entries[i].label < entries[j].label
 	})
 	for _, e := range entries {
-		if e.sub.pkg != nil && len(e.sub.subs) == 0 {
-			// a directory that is just a package reads as the package
+		if e.sub.pkg != nil {
+			// a directory with a package reads as the package, in one step
 			n := packageNode(e.sub.pkg, e.sub.module)
 			n.Label = e.label
+			if more := e.sub.below(); len(more) > 0 {
+				below := e.sub.count() - 1
+				n.Badges = append(n.Badges, fmt.Sprintf("%d package%s below", below, plural(below)))
+				n.More = []*tree.Node{{
+					Label:    fmt.Sprintf("packages below (%d)", below),
+					Kind:     "group",
+					Children: more,
+				}}
+			}
+
 			out = append(out, n)
+
 			continue
 		}
 

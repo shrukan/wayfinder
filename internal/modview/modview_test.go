@@ -27,6 +27,11 @@ func render(b *strings.Builder, n *tree.Node, depth int) {
 	for _, c := range n.Children {
 		render(b, c, depth+1)
 	}
+
+	// what goes below the view once it is loaded, as if it were children
+	for _, c := range n.More {
+		render(b, c, depth+1)
+	}
 }
 
 func load(t *testing.T, dir string) string {
@@ -67,8 +72,10 @@ func TestCommandsAndDirectories(t *testing.T) {
 		t.Errorf("no commands first:\n%s", got)
 	}
 
-	if !strings.Contains(got, "  dir v3app/ [2 packages, ") || !strings.Contains(got, " lines]\n    package v3app · main") ||
-		!strings.Contains(got, "    package sub ") {
-		t.Errorf("v3app is not a directory with its package and sub:\n%s", got)
+	// v3app holds a package and sub below it: the package, with sub after
+	// its view, in one step
+	if !strings.Contains(got, "  package v3app · main [") || !strings.Contains(got, ", 1 package below]") ||
+		!strings.Contains(got, "1 package below] <pkg example.com/cmdsmod/v3app>\n    group packages below (1)\n      package sub ") {
+		t.Errorf("v3app is not the package with sub below:\n%s", got)
 	}
 }

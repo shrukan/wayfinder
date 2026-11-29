@@ -28,6 +28,9 @@ type Node struct {
 	// wayfinder-go, as ["pkg", "<import path>"]; its children are then the
 	// result's root's children (one root) or its roots
 	Expand []string `json:"expand,omitempty"`
+	// entries that go below what Expand fills in, once it has: the packages
+	// below a package's directory
+	More []*Node `json:"more,omitempty"`
 	// an interface or one of its methods: what opens below it are its
 	// implementations, which the viewer asks gopls for
 	Interface bool    `json:"interface,omitempty"`

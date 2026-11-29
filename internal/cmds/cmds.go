@@ -889,10 +889,6 @@ func (a *analyzer) node(s *site, path map[int]bool) *tree.Node {
 		}
 	}
 
-	if flags := a.flagsNode(s); flags != nil {
-		n.Children = append(n.Children, flags)
-	}
-
 	n.Doc = a.commandDoc(s)
 	for _, c := range s.children {
 		n.Children = append(n.Children, a.node(c, path))
@@ -905,6 +901,11 @@ func (a *analyzer) node(s *site, path map[int]bool) *tree.Node {
 			Detail: "subcommands wayfinder could not follow",
 			Loc:    tree.At(a.fset, r.e.Pos()),
 		})
+	}
+
+	// the flags last: learning a program, its subcommands come first
+	if flags := a.flagsNode(s); flags != nil {
+		n.Children = append(n.Children, flags)
 	}
 
 	return n
