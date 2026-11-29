@@ -3,7 +3,7 @@
 local M = {}
 
 M.config = {
-	-- the wayfinder-go binary; `go install ./cmd/wayfinder-go` in a checkout
+	-- the wayfinder-go binary (go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest)
 	bin = "wayfinder-go",
 	-- where a view opens, unless the command names one:
 	--   "float"    a centred float: the tree, and the code of the entry under
@@ -69,14 +69,62 @@ local function module_of()
 	return root, path
 end
 
+--- The shape of the CLI's output this plugin reads; wayfinder-go version
+--- must report the same.
+M.protocol = 1
+
+M.install = "go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest"
+
+--- What `bin version` says: its version and protocol, or nil and why not.
+function M.bin_version(bin)
+	bin = bin or M.config.bin
+	if vim.fn.executable(bin) ~= 1 then
+		return nil,
+			("%s not found; install it with `%s` (with lazy.nvim, `:Lazy build wayfinder`)"):format(bin, M.install)
+	end
+	local ok, res = pcall(function()
+		return vim.system({ bin, "version" }, { text = true }):wait(5000)
+	end)
+	local out = ok and res and res.code == 0 and res.stdout or ""
+	local ver, proto = out:match("wayfinder%-go (%S+) %(protocol (%d+)%)")
+	if not ver then
+		return nil,
+			("%s is older than this plugin; reinstall it with `%s` (with lazy.nvim, `:Lazy build wayfinder`)"):format(
+				bin,
+				M.install
+			)
+	end
+	return { version = ver, protocol = tonumber(proto) }
+end
+
+-- checked once per session: the binary is there and speaks this plugin's
+-- protocol
+local checked
 local function check_bin()
-	if vim.fn.executable(M.config.bin) ~= 1 then
+	if checked == M.config.bin then
+		return true
+	end
+	local v, err = M.bin_version()
+	if not v then
+		notify(err, vim.log.levels.ERROR)
+		return false
+	end
+	if v.protocol ~= M.protocol then
+		local which = v.protocol < M.protocol and "older" or "newer"
 		notify(
-			("%s not found; run `go install ./cmd/wayfinder-go` in the wayfinder checkout"):format(M.config.bin),
+			("%s %s speaks protocol %d, this plugin %d: the binary is %s; reinstall it with `%s`, or update the plugin"):format(
+				M.config.bin,
+				v.version,
+				v.protocol,
+				M.protocol,
+				which,
+				M.install
+			),
 			vim.log.levels.ERROR
 		)
 		return false
 	end
+	checked = M.config.bin
 	return true
 end
 

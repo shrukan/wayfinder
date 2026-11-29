@@ -3,6 +3,15 @@ if vim.g.loaded_wayfinder then
 end
 vim.g.loaded_wayfinder = true
 
+-- client:request() and friends: older Neovims would fail in the middle of
+-- a view, so the command only says what is needed
+if vim.fn.has("nvim-0.11") == 0 then
+	vim.api.nvim_create_user_command("Wayfinder", function()
+		vim.notify("wayfinder needs Neovim 0.11 or newer", vim.log.levels.ERROR)
+	end, { nargs = "*" })
+	return
+end
+
 -- :Wayfinder [view] [layout] [package], e.g. `:Wayfinder cmds float` or
 -- `:Wayfinder pkg internal/store`
 vim.api.nvim_create_user_command("Wayfinder", function(o)

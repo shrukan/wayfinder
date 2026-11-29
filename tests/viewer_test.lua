@@ -1147,6 +1147,35 @@ do
 	)
 end
 
+-- plugin and binary must speak the same protocol: an older binary (without
+-- `version`) and one of another protocol are refused, saying what to do
+do
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/v3app/main.go")
+	local real = wayfinder.bin_version(os.getenv("WAYFINDER_BIN"))
+	check(real and real.protocol == wayfinder.protocol, "version: the real binary speaks the protocol")
+	local old, why = wayfinder.bin_version("/bin/true")
+	check(old == nil and why:find("older than this plugin", 1, true), "version: an old binary: " .. tostring(why))
+	local fake = vim.fn.tempname()
+	vim.fn.writefile({ "#!/bin/sh", 'echo "wayfinder-go 9.9.9 (protocol 99)"' }, fake)
+	vim.fn.setfperm(fake, "rwx------")
+	wayfinder.setup({ bin = fake })
+	notes = {}
+	local opened = false
+	wayfinder.run("cmds", {
+		on_open = function()
+			opened = true
+		end,
+	})
+	vim.wait(500)
+	check(not opened, "version: another protocol opens nothing")
+	check(
+		table.concat(notes, " "):find("protocol 99, this plugin " .. wayfinder.protocol, 1, true),
+		"version: says which: " .. table.concat(notes, " | ")
+	)
+	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+end
+
 if failures > 0 then
 	os.exit(1)
 end

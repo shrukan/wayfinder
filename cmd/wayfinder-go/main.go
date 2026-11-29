@@ -16,6 +16,14 @@ import (
 	"github.com/shrukan/wayfinder/internal/pkgview"
 )
 
+// version is this release; protocol is the shape of what the commands
+// print, which the Neovim plugin checks before it reads any of it. Bump
+// protocol with every change the plugin has to know about.
+const (
+	version  = "0.1.0"
+	protocol = 1
+)
+
 const usage = `usage: wayfinder-go <command> [flags]
 
 commands:
@@ -29,6 +37,7 @@ commands:
           and importers (argument: import path or directory; default: the
           package in -C dir)
   pkgs    print the module's package import graph as JSON
+  version print the version and the protocol the plugin checks
 
 Every command takes -C dir: any directory inside the module (default ".").
 `
@@ -54,6 +63,9 @@ func main() {
 		err = runPkg(ctx, os.Args[2:])
 	case "pkgs":
 		err = run(os.Args[2:], "pkgs", func(dir string) (any, error) { return pkggraph.Load(ctx, dir) })
+	case "version", "--version":
+		fmt.Printf("wayfinder-go %s (protocol %d)\n", version, protocol)
+		return
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return

@@ -1,0 +1,207 @@
+*wayfinder.txt*  Find your way around a Go codebase
+
+==============================================================================
+CONTENTS                                                   *wayfinder-contents*
+
+  1. Introduction ............................. |wayfinder-intro|
+  2. Requirements ............................. |wayfinder-requirements|
+  3. Install .................................. |wayfinder-install|
+  4. Quick start .............................. |wayfinder-quickstart|
+  5. Commands ................................. |wayfinder-commands|
+  6. Keys ..................................... |wayfinder-keys|
+  7. Views .................................... |wayfinder-views|
+  8. Configuration ............................ |wayfinder-config|
+  9. Highlights ............................... |wayfinder-highlights|
+
+==============================================================================
+1. INTRODUCTION                                               *wayfinder-intro*
+
+wayfinder shows a Go module as a tree beside its code: its packages, its
+commands, what a package offers and how it works inside, what a function
+calls and who calls it, and what a function works with.
+
+It is two halves. `wayfinder-go` reads the module with Go's own type
+checker and prints JSON; it builds and runs nothing. The plugin shows that
+JSON and jumps to the code. No LLM is involved.
+
+==============================================================================
+2. REQUIREMENTS                                        *wayfinder-requirements*
+
+Required:
+- Neovim 0.11 or newer
+- Go 1.26 or newer, to build `wayfinder-go`; the `go` command must be on
+  PATH when it runs, since it reads modules through `go list`
+- nui.nvim (https://github.com/MunifTanjim/nui.nvim)
+
+Optional, each adding something:
+- gopls running for the module: call trees, callers, implementations,
+  |:Wayfinder| flow
+- telescope.nvim: |wayfinder-search| and the package picker with a preview
+- the Go treesitter grammar: objects and signatures in Go's colours
+- a Nerd Font: the icons
+
+`:checkhealth wayfinder` checks all of these.
+
+`wayfinder-go` must be built with a Go at least as new as the `go`
+directive of the module it reads, as gopls must.
+
+==============================================================================
+3. INSTALL                                                  *wayfinder-install*
+
+With lazy.nvim: >lua
+    {
+      "shrukan/wayfinder",
+      dependencies = { "MunifTanjim/nui.nvim" },
+      build = "go install ./cmd/wayfinder-go",
+      cmd = "Wayfinder",
+      keys = {
+        { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
+        { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from here" },
+        { "<leader>oo", "<cmd>Wayfinder objects<cr>", desc = "Objects" },
+      },
+      opts = {},
+    }
+<
+Without a plugin manager's build step: >sh
+    go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
+<
+The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
+|wayfinder-config-bin|. After updating the plugin, rebuild the binary
+(`:Lazy build wayfinder`); wayfinder says so when they do not match.
+
+==============================================================================
+4. QUICK START                                           *wayfinder-quickstart*
+
+1. Open any Go file of a module, with gopls running.
+2. `:Wayfinder` opens the module: its commands (if it has a CLI) and its
+   packages, the ones the module relies on most first.
+3. Move with `j`/`k`; the code of the entry under the cursor shows beside
+   the tree. `<CR>` opens an entry, `<C-l>` goes into the code.
+4. Open a package: its entry points, types, state and files. `gp` on any
+   entry opens its package; `<C-o>` comes back.
+5. On a function, `<CR>` shows what it calls and `gr` who calls it.
+6. `?` lists the keys of the pane you are in. `q` closes.
+
+==============================================================================
+5. COMMANDS                                                *wayfinder-commands*
+
+                                                                  *:Wayfinder*
+:Wayfinder [view] [layout] [package]
+    Opens a view of the module of the current file. Without a view, the
+    module. layout is one of float, current, split (|wayfinder-config|).
+
+    module      the module: commands and packages, opened in place
+    cmds        the command tree (urfave/cli v1-v3, cobra)
+    pkg         a package: the current file's, or [package], an import
+                path, a path inside the module or a directory
+    pkgs        pick a package by name, path or doc, then open it
+    flow        the function under the cursor: its calls; `gr` its callers
+    objects     toggle the objects sidebar: what the function under the
+                cursor works with, in a window on the right
+
+==============================================================================
+6. KEYS                                                        *wayfinder-keys*
+
+In a tree:
+    <CR>          open or close an entry; on a leaf, go into its code
+    gd  <C-l>     go into the code of the entry (float: the code pane)
+    go            open the code for real in the window below and close
+    o  <Tab>      open or close
+    l  h          open / close, or go to the parent
+    L  H          open everything below (what is loaded) / close all
+    -             up to the entry this one belongs to
+    gp            the package of the entry, in its own view
+    <C-o>         back to the view before, the cursor where it was
+    gr            who calls the function (gopls)
+    K             the full entry: signature, doc, badges
+    /                                                        *wayfinder-search*
+                  find any loaded entry: commands by name first, then
+                  functions and packages, descriptions, flags and env vars
+    O             right pane: code with objects above, objects, code
+    p             hide or show the right pane
+    D             full or compact lines
+    ?             these keys
+    q             close
+
+In the code pane (an ordinary buffer: read, search, edit):
+    q  <C-h>      back to the tree
+    <C-k>         up to the objects, when they are above the code
+    go            open the file for real here and close
+    g?            these keys
+
+In the objects pane:
+    <CR>          an object's definition in the code below
+    <C-j>         down to the code
+    q  <C-h>      back to the tree
+
+In the objects sidebar:
+    <CR>          an object's definition, in the window you edit in
+    o  <Tab>      fold a group
+    q             close
+
+==============================================================================
+7. VIEWS                                                      *wayfinder-views*
+
+Badges and what they count:
+    imported by n, imports n    module packages on either side
+    n lines                     Go lines, tests left out
+    used ×n in m pkgs           uses from other packages of the module
+    used ×n                     uses of a name inside a function
+    read ×n, write ×n           a field's reads and writes
+    ×n on a call                how many places call it
+    complex n                   cognitive complexity of 15 or more
+    effects: …                  fs env net db exec os time rand log stdio,
+                                go chan sync: what it does beyond computing
+    instability n               imports / (imports + importers)
+    ↑ above                     laid out higher up in the same tree
+
+Everything the CLI reads is kept for the session and forgotten when a Go
+file is saved.
+
+==============================================================================
+8. CONFIGURATION                                             *wayfinder-config*
+
+`require("wayfinder").setup(opts)`, or `opts` with lazy.nvim. Defaults: >lua
+    {
+      bin = "wayfinder-go",          -- the binary
+      layout = "float",              -- "float", "current" or "split"
+      details = "auto",              -- "full", "compact" or "auto"
+      details_width = 70,            -- "auto": compact below this width
+      expand = 0,                    -- levels open at first
+      float = {
+        size = { width = "90%", height = "85%" },
+        tree_width = "45%",
+        preview = "auto",            -- right pane: true, false, "auto"
+        auto_width = 140,            -- "auto": hidden below this width
+        objects = "auto",            -- objects above the code
+        objects_height = "35%",
+        stack_lines = 40,            -- "auto": only in a float this tall
+      },
+      split = { position = "left", size = 60 },
+      sidebar = { width = 50 },
+    }
+<
+                                                         *wayfinder-config-bin*
+bin is the name or path of `wayfinder-go`.
+
+==============================================================================
+9. HIGHLIGHTS                                            *wayfinder-highlights*
+
+Every group links to a standard one by default, so the colorscheme decides;
+override any with |nvim_set_hl()|. Objects and signatures use the Go
+treesitter groups (`@type.go`, ...) where the grammar is installed.
+
+    WayfinderCommand    a command's name (Function, bold)
+    WayfinderPackage    a package
+    WayfinderDir        a directory
+    WayfinderFunc       a function      WayfinderMethod    a method
+    WayfinderType       a type          WayfinderField     a field
+    WayfinderVar        a variable      WayfinderConst     a constant
+    WayfinderFlag       a flag          WayfinderEnv       an env var badge
+    WayfinderBadge      a badge         WayfinderDetail    a description
+    WayfinderDoc        godoc           WayfinderSig       a signature
+    WayfinderGroup      a group         WayfinderGuide     indent guides
+    WayfinderBorder     the borders between panes
+    WayfinderCursorLine the cursor line in a float
+
+ vim:tw=78:ts=8:ft=help:norl:

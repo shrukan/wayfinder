@@ -17,11 +17,22 @@ tree document and the call tree comes from the language server's standard
 call hierarchy, so another language needs only its own analyzer beside
 `wayfinder-go`.
 
-## Install
+## Requirements
 
-```sh
-go install ./cmd/wayfinder-go        # puts wayfinder-go in $(go env GOPATH)/bin
-```
+- Neovim 0.11 or newer
+- Go 1.26 or newer to build `wayfinder-go`, and the `go` command on `PATH`
+  when it runs (it reads modules through `go list`). Like gopls, it must be
+  built with a Go at least as new as the `go` directive of the module it
+  reads.
+- [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
+- Optional: gopls running for the module (calls, callers, implementations,
+  flow), telescope.nvim (search and the package picker with a preview), the
+  Go treesitter grammar (objects in Go's colours), a Nerd Font (icons)
+
+`:checkhealth wayfinder` checks all of these; `:help wayfinder` has the
+commands, keys and options.
+
+## Install
 
 With lazy.nvim ([nui.nvim](https://github.com/MunifTanjim/nui.nvim) draws the tree):
 
@@ -42,6 +53,28 @@ With lazy.nvim ([nui.nvim](https://github.com/MunifTanjim/nui.nvim) draws the tr
   opts = {}, -- { bin = "wayfinder-go", layout = "float", expand = 0, float = {…}, split = {…} }
 }
 ```
+
+Without a build step, install the binary yourself:
+
+```sh
+go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
+```
+
+It lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set `bin`).
+After updating the plugin, rebuild it (`:Lazy build wayfinder`); wayfinder
+says so when plugin and binary do not match.
+
+## Quick start
+
+1. Open a Go file of a module, with gopls running.
+2. `:Wayfinder` opens the module: its commands (if it has a CLI) and its
+   packages, the ones the module relies on most first.
+3. Move with `j`/`k`: the code of the entry under the cursor shows beside
+   the tree. `<CR>` opens an entry, `<C-l>` goes into the code.
+4. Open a package: its entry points, types, state and files. `gp` on any
+   entry opens its package, `<C-o>` comes back.
+5. On a function, `<CR>` shows what it calls, `gr` who calls it.
+6. `?` lists the keys of the pane you are in; `q` closes.
 
 ## Use
 
@@ -346,3 +379,7 @@ WAYFINDER_BIN=/tmp/wayfinder-go NUI=~/.local/share/nvim/lazy/nui.nvim \
 `internal/cmds/testdata` holds programs written against the real libraries
 in the styles their docs show, plus a library module whose commands a
 program mounts.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
