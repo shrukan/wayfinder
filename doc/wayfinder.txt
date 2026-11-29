@@ -70,8 +70,10 @@ vim.pack (Neovim 0.12), the hook before |vim.pack.add()|: >lua
     })
 <
 lazy.nvim, which reads the repository's `lazy.lua` (nui.nvim, the build
-step, loading on |:Wayfinder|): >lua
-    { "shrukan/wayfinder", keys = { { "<leader>ow", "<cmd>Wayfinder<cr>" } } }
+step). Do not lazy-load it: it costs one command definition at startup,
+and only a loaded plugin has this help and its health check: >lua
+    { "shrukan/wayfinder", lazy = false,
+      keys = { { "<leader>ow", "<cmd>Wayfinder<cr>" } } }
 <
 Packages (|packages|), without a plugin manager: >sh
     dir=~/.local/share/nvim/site/pack/wayfinder/start

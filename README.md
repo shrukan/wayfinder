@@ -70,18 +70,22 @@ vim.keymap.set("n", "<leader>oo", "<cmd>Wayfinder objects<cr>", { desc = "Object
 
 ### lazy.nvim
 
-The repository has a `lazy.lua`, so the name alone brings nui.nvim, the
-build step and loading on `:Wayfinder`:
+The repository has a `lazy.lua`, so the name alone brings nui.nvim and the
+build step. Don't lazy-load it: its startup cost is one command definition,
+everything else loads when it is used, and only a loaded plugin has its
+`:checkhealth wayfinder` and `:help wayfinder`.
 
 ```lua
 { "shrukan/wayfinder" }
 ```
 
-With keys and options:
+With keys and options (`lazy = false`, since `keys` would otherwise defer
+loading):
 
 ```lua
 {
   "shrukan/wayfinder",
+  lazy = false,
   keys = {
     { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
     { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from this function" },
