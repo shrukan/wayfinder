@@ -806,8 +806,9 @@ do
 		end,
 	})
 	vim.wait(20000, function()
-		return #notes >= 3
+		return table.concat(notes, "\n"):find("nothing to show", 1, true) ~= nil
 	end)
+	vim.wait(100)
 
 	check(not opened, "no window for a module without commands")
 	check(#vim.api.nvim_tabpage_list_wins(0) == 1, "still one window")
@@ -892,11 +893,37 @@ do
 		check(lines():find("[constructor", 1, true), "pkg: the constructor under its type")
 		check(lines():find("NewDisk(string) *store.Disk", 1, true), "pkg: with its signature")
 
+		-- what is not a function shows itself in full in the right pane: a
+		-- package its numbers and its whole doc
+		local function pane_text()
+			local w = v.objects_win() or v.code_win()
+			return w and table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(w), 0, -1, false), "\n") or ""
+		end
+
+		vim.api.nvim_win_set_cursor(v.winid(), { 1, 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+		vim.wait(3000, function()
+			return pane_text():find("instability", 1, true) ~= nil
+		end)
+		check(pane_text():find("instability", 1, true), "about: a package's numbers: " .. pane_text())
+		check(pane_text():find("Pick one with Open.", 1, true), "about: its whole doc")
+		check(not pane_text():find("no function here", 1, true), "about: not 'no function here'")
+
 		-- how it works: an entry point with the places that use it, as code,
 		-- and what it calls inside the package, marked where it is complex
 		toggle("entry points (8)")
 		toggle("Open")
 		check(lines():find("used in (2)", 1, true), "pkg: where an entry point is used")
+		-- how often it is used: in the footer, not on the line
+		local open_line = line_of(buf, "Open(")
+		local text = vim.api.nvim_buf_get_lines(buf, open_line - 1, open_line, false)[1]
+		check(not text:find("used ×", 1, true), "badges: no use count on the line: " .. text)
+		vim.api.nvim_win_set_cursor(v.winid(), { open_line, 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+		check(
+			(v.footer_text() or ""):find("used ×2 in 2 pkgs", 1, true),
+			"badges: in the footer: " .. (v.footer_text() or "")
+		)
 		toggle("used in (2)")
 		check(
 			lines():find("cache.New", 1, true) and lines():find("store.Open(name)", 1, true),
@@ -926,7 +953,7 @@ do
 		check(objects_text():find("parameters (1)", 1, true), "pkg: a function's objects: " .. objects_text())
 
 		if id then
-			toggle("Store [used") -- the type, not a signature that names it
+			toggle("Store  interface") -- the type, not a signature that names it
 			toggle("implementations")
 			vim.wait(30000, function()
 				return line_of(buf, "Memory", line_of(buf, "implementations")) ~= nil
@@ -1081,6 +1108,27 @@ do
 		return viewer
 	end
 
+	-- the view opens at once, saying what it reads, before the CLI answers
+	require("wayfinder.cli").reset()
+	local loaded
+	wayfinder.run(nil, {
+		on_open = function(x)
+			loaded = x
+		end,
+	})
+	local first = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] or ""
+	check(vim.bo.filetype == "wayfinder" and first:find("reading module", 1, true), "reading: open at once: " .. first)
+	vim.wait(20000, function()
+		return loaded ~= nil
+	end)
+	check(
+		loaded and vim.api.nvim_buf_get_lines(loaded.bufnr, 0, 1, false)[1]:find("commands", 1, true),
+		"reading: then the tree"
+	)
+	if loaded then
+		loaded.close()
+	end
+
 	local v = open_view(nil)
 	check(v ~= nil, "module: :Wayfinder alone opens the module")
 	if v then
@@ -1092,7 +1140,7 @@ do
 		local first = vim.api.nvim_buf_get_lines(buf, 0, 2, false)
 		check(first[1]:find("commands", 1, true), "module: the commands first: " .. first[1])
 		check(lines():find("packages (6)", 1, true) and lines():find("flowapp", 1, true), "module: the packages")
-		check(lines():find("v3app/", 1, true), "module: a directory with packages below")
+		check(lines():find("1 package below", 1, true), "module: a package with packages below it")
 		-- a package opens in place into its whole view, from the CLI
 		local function wait_for(text)
 			vim.wait(20000, function()
@@ -1105,6 +1153,11 @@ do
 		vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, "flowapp"), 0 })
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 		check(wait_for("files (1)"), "module: a package opens into its view: " .. lines():gsub("\n", " | "))
+		-- a package with packages below it: its view, then them, in one step
+		vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, "1 package below"), 0 })
+		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+		check(wait_for("packages below (1)"), "module: the packages below come after the view")
+		check(line_of(buf, "packages below (1)") > line_of(buf, "1 package below"), "module: below the package's line")
 		-- the commands, the same way
 		vim.api.nvim_win_set_cursor(v.winid(), { 1, 0 })
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)

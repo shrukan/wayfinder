@@ -167,7 +167,7 @@ local function show(doc, title, root, run, opts)
 		float = M.config.float,
 	})
 	viewer.run = { view = run.view, opts = { target = run.target, layout = opts.layout } }
-	if opts.on_open then
+	if opts.on_open and not run.pending then
 		opts.on_open(viewer)
 	end
 
@@ -280,9 +280,27 @@ function M.run(view, opts)
 		expand = math.max(expand or 0, 1)
 	end
 
-	notify(("reading %s of %s…"):format(view, vim.fn.fnamemodify(root, ":~")))
+	-- the view opens at once, a line saying what is being read standing in
+	-- for the tree until the CLI has answered
+	local waiting = {
+		view = view,
+		module = module,
+		roots = { { label = ("reading %s of %s…"):format(view, vim.fn.fnamemodify(root, ":~")), kind = "outside" } },
+	}
+	local viewer = show(
+		waiting,
+		view == "module" and (module or view) or view,
+		root,
+		{ view = view, target = target, expand = expand, pending = true },
+		opts
+	)
 	require("wayfinder.cli").run(M.config.bin, args, root, function(doc, err)
+		if viewer.is_closed() then
+			return -- closed while it was being read
+		end
+
 		if not doc then
+			viewer.close()
 			return notify(err, vim.log.levels.ERROR)
 		end
 
@@ -291,6 +309,7 @@ function M.run(view, opts)
 		end
 
 		if #(doc.roots or {}) == 0 then
+			viewer.close()
 			return notify(("nothing to show for %s in %s"):format(view, vim.fn.fnamemodify(root, ":~")))
 		end
 
@@ -301,7 +320,10 @@ function M.run(view, opts)
 			title = doc.module
 		end
 
-		show(doc, title, root, { view = view, target = target, expand = expand }, opts)
+		viewer.set_doc(doc, title)
+		if opts.on_open then
+			opts.on_open(viewer)
+		end
 	end)
 end
 

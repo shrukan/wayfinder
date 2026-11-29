@@ -40,6 +40,10 @@ M.icons = {
 	method = vim.fn.nr2char(0xF0871),
 	impls = "󰆧",
 	callers = vim.fn.nr2char(0xF03A),
+	-- the entry in full, in the right pane: no icons, it is prose
+	about = " ",
+	badge = " ",
+	doc = " ",
 	dir = vim.fn.nr2char(0xF07B), -- nf-fa-folder
 	-- how a package works: its files, the places others use it, a function
 	-- the call tree has laid out above already (nf-fa-file, nf-fa-level_down)
@@ -56,6 +60,7 @@ local links = {
 	WayfinderMethod = "Function",
 	WayfinderImpls = "Type",
 	WayfinderCallers = "Special",
+	WayfinderAbout = "Title",
 	WayfinderDir = "Directory",
 	WayfinderFile = "Directory",
 	WayfinderSite = "Identifier",
@@ -391,7 +396,14 @@ end
 -- one line of the tree. compact leaves out the long parts, signature and
 -- description, and keeps the name and the badges, which carry meaning
 -- (required, $ENV, interface); K still shows everything.
-local function render_line(node, compact, bare)
+-- badges that count how much something is used: on nearly every function,
+-- type and field, and already what the lists are ranked by, so the tree
+-- leaves them to the footer and the markers that stand out stay
+local function counts_use(badge)
+	return badge:match("^used ×") or badge:match("^read ×") or badge:match("^write ×") or badge == "not used outside"
+end
+
+local function render_line(node, compact, bare, quiet)
 	local item = node.item
 	local line = NuiLine()
 	-- one guide per level, so it is plain which entry a call belongs to;
@@ -449,7 +461,9 @@ local function render_line(node, compact, bare)
 
 	for _, badge in ipairs(item.badges or {}) do
 		-- where a flag's value may also come from stands out: $ENV
-		line:append(" [" .. badge .. "]", badge:sub(1, 1) == "$" and "WayfinderEnv" or "WayfinderBadge")
+		if not (quiet and counts_use(badge)) then
+			line:append(" [" .. badge .. "]", badge:sub(1, 1) == "$" and "WayfinderEnv" or "WayfinderBadge")
+		end
 	end
 
 	if compact then
@@ -874,7 +888,7 @@ function M.open(doc, opts)
 		bufnr = h.bufnr,
 		nodes = build(doc.roots, ids),
 		prepare_node = function(node)
-			return render_line(node, compact)
+			return render_line(node, compact, false, true)
 		end,
 		get_node_id = function(node)
 			return node.id
@@ -899,6 +913,7 @@ function M.open(doc, opts)
 		bufnr = h.bufnr,
 		tree = tree,
 		close = h.close,
+		is_closed = h.is_closed,
 		code_win = h.code_win,
 		objects_win = h.objects_win,
 		-- the right pane: "code", "both" (objects above the code) or "objects"
@@ -1278,10 +1293,66 @@ function M.open(doc, opts)
 			end)
 		end
 
+		-- text cut into lines of at most width columns, at spaces
+		local function wrap(text, width)
+			local lines, line = {}, ""
+			for word in text:gmatch("%S+") do
+				if line ~= "" and #line + 1 + #word > width then
+					lines[#lines + 1] = line
+					line = word
+				else
+					line = line == "" and word or (line .. " " .. word)
+				end
+			end
+
+			if line ~= "" then
+				lines[#lines + 1] = line
+			end
+
+			return lines
+		end
+
+		-- what is not a function has no objects: the pane shows the entry
+		-- itself in full instead, its description, every badge on a line of
+		-- its own, and its whole doc comment
+		local function about(node)
+			local item = node.item
+			local cw = (v.mode == "both" and h.objects_win()) or h.code_win()
+			local width = math.max((cw and vim.api.nvim_win_get_width(cw) or 60) - 6, 30)
+			local items = {}
+			if item.detail and item.detail ~= "" then
+				for _, l in ipairs(wrap(item.detail, width)) do
+					items[#items + 1] = { label = l, kind = "about" }
+				end
+			end
+
+			for _, b in ipairs(item.badges or {}) do
+				items[#items + 1] = { label = b, kind = "badge" }
+			end
+
+			local doc = item.doc or ""
+			if doc ~= "" and doc ~= item.detail then
+				for paragraph in (doc .. "\n\n"):gmatch("(.-)\n%s*\n") do
+					if paragraph:match("%S") then
+						items[#items + 1] = { label = "", kind = "doc" }
+						for _, l in ipairs(wrap(paragraph, width)) do
+							items[#items + 1] = { label = l, kind = "doc" }
+						end
+					end
+				end
+			end
+
+			if #items == 0 then
+				items[1] = { label = "nothing more to say about it", kind = "outside" }
+			end
+
+			return items
+		end
+
 		local function show_objects(node)
 			local loc, name = func_of(node)
 			if not loc then
-				return render_objects("objects", { { label = "no function here", kind = "outside" } })
+				return render_objects(node.item.label, about(node))
 			end
 
 			local f = funcs.get(loc)
@@ -1564,9 +1635,18 @@ function M.open(doc, opts)
 			end
 
 			local items, root = require("wayfinder.cli").children(doc)
+			-- what goes below the view: the packages below a package's directory
+			if node.item.more then
+				items = vim.list_extend(vim.list_extend({}, items), node.item.more)
+			end
 			if root then
 				-- the package's own line now carries what its view knows
-				node.item.badges, node.item.doc = root.badges, root.doc
+				-- (keeping what only the module knew: the packages below it)
+				local kept = vim.tbl_filter(function(b)
+					return b:match(" below$") ~= nil
+				end, node.item.badges or {})
+				node.item.badges = vim.list_extend(vim.list_extend({}, root.badges or {}), kept)
+				node.item.doc = root.doc
 				node.item.detail = root.detail or node.item.detail
 			end
 
@@ -2245,6 +2325,27 @@ function M.open(doc, opts)
 	end
 
 	keys.bind(h.bufnr, "tree", actions)
+
+	-- the document, when the view opened before it was read (a line saying
+	-- so stands in until then)
+	function v.set_doc(new, title)
+		ids.n = 0
+		tree:set_nodes(build(new.roots, ids))
+		expand_to(tree:get_nodes(), opts.expand or 0)
+		tree:render()
+		opts.module = new.module or opts.module
+		if title and float then
+			pcall(function()
+				h.tree_popup.border:set_text("top", " wayfinder: " .. title .. " ", "center")
+			end)
+		end
+
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = h.bufnr })
+		show_path()
+		if float then
+			pcall(v.preview)
+		end
+	end
 
 	show_path()
 	-- only now, so a file that fails to show cannot leave the tree without keys
