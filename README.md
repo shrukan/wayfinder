@@ -187,8 +187,11 @@ cursor is, `g?` lists these keys (`?` stays Vim's backward search there).
 A file another Neovim has open is shown read-only (`[RO]`). Leaving the
 float for another window closes it.
 
-The tree's bottom border shows the command path of the entry under the
-cursor (`tool › db › migrate`); `?` and `K` open the keys and the full entry in a
+Below the panes, a footer shows the entry under the cursor in full, its
+signature, badges and description, wrapped across the whole float: what a
+narrow tree cuts off is read there (`float.footer = false` turns it off,
+`float.footer_lines = 2` sets its height). The tree's bottom border shows
+the command path of the entry under the cursor (`tool › db › migrate`); `?` and `K` open the keys and the full entry in a
 small float.
 
 Without a float, `layout = "current"` takes over the current window (`<CR>`

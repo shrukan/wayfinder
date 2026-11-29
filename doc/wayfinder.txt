@@ -76,7 +76,7 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
 2. `:Wayfinder` opens the module: its commands (if it has a CLI) and its
    packages, the ones the module relies on most first.
 3. Move with `j`/`k`; the code of the entry under the cursor shows beside
-   the tree. `<CR>` opens an entry, `<C-l>` goes into the code.
+   the tree, and the entry itself in full in the footer below. `<CR>` opens an entry, `<C-l>` goes into the code.
 4. Open a package: its entry points, types, state and files. `gp` on any
    entry opens its package; `<C-o>` comes back.
 5. On a function, `<CR>` shows what it calls and `gr` who calls it.
@@ -176,6 +176,8 @@ file is saved.
         objects = "auto",            -- objects above the code
         objects_height = "35%",
         stack_lines = 40,            -- "auto": only in a float this tall
+        footer = true,               -- the entry under the cursor in full
+        footer_lines = 2,            -- below the panes
       },
       split = { position = "left", size = 60 },
       sidebar = { width = 50 },

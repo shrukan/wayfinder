@@ -30,6 +30,9 @@ M.config = {
 		objects = "auto",
 		objects_height = "35%",
 		stack_lines = 40,
+		-- the entry under the cursor in full, below the panes
+		footer = true,
+		footer_lines = 2,
 	},
 	split = { position = "left", size = 60 },
 	-- :Wayfinder objects: the objects of the function at the cursor, in a

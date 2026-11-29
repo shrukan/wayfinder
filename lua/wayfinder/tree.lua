@@ -362,14 +362,17 @@ end
 -- one line of the tree. compact leaves out the long parts, signature and
 -- description, and keeps the name and the badges, which carry meaning
 -- (required, $ENV, interface); K still shows everything.
-local function render_line(node, compact)
+local function render_line(node, compact, bare)
 	local item = node.item
 	local line = NuiLine()
-	-- one guide per level, so it is plain which entry a call belongs to
-	if node:get_depth() > 1 then
+	-- one guide per level, so it is plain which entry a call belongs to;
+	-- bare (the footer) leaves out where the entry sits
+	if not bare and node:get_depth() > 1 then
 		line:append(string.rep("│ ", node:get_depth() - 1), "WayfinderGuide")
 	end
-	if expandable(node) then
+	if bare then
+		line:append(" ")
+	elseif expandable(node) then
 		local open = node:is_expanded() and #node:get_child_ids() > 0
 		line:append((open and M.expander.open or M.expander.closed) .. " ", "WayfinderExpander")
 	else
@@ -531,26 +534,43 @@ local function host(opts)
 				text = { top = "", top_align = "center", bottom = "", bottom_align = "right" },
 			},
 		})
+		-- the entry under the cursor in full, across the whole float, so
+		-- what a narrow tree cuts off can still be read
+		local footer_popup = cfg.footer ~= false
+			and Popup({
+				focusable = false,
+				win_options = { winhighlight = border_hl, wrap = true, linebreak = true },
+				border = { style = "rounded", padding = { 0, 1 } },
+			})
 		-- the right pane: shown, or hidden so the tree gets the whole width;
 		-- "auto" hides it on a narrow screen. Stacked, it holds the objects
-		-- above the code.
-		local function box(pane, stacked)
+		-- above the code. The footer goes below both.
+		local function panes(pane, stacked)
 			if pane and stacked then
-				return Layout.Box({
+				return {
 					Layout.Box(tree_popup, { size = cfg.tree_width }),
 					Layout.Box({
 						Layout.Box(objects_popup, { size = cfg.objects_height }),
 						Layout.Box(code_popup, { grow = 1 }),
 					}, { dir = "col", grow = 1 }),
-				}, { dir = "row" })
+				}
 			end
 			if pane then
-				return Layout.Box({
+				return {
 					Layout.Box(tree_popup, { size = cfg.tree_width }),
 					Layout.Box(code_popup, { grow = 1 }),
-				}, { dir = "row" })
+				}
 			end
-			return Layout.Box({ Layout.Box(tree_popup, { size = "100%" }) }, { dir = "row" })
+			return { Layout.Box(tree_popup, { size = "100%" }) }
+		end
+		local function box(pane, stacked)
+			if not footer_popup then
+				return Layout.Box(panes(pane, stacked), { dir = "row" })
+			end
+			return Layout.Box({
+				Layout.Box(panes(pane, stacked), { dir = "row", grow = 1 }),
+				Layout.Box(footer_popup, { size = (cfg.footer_lines or 2) + 2 }),
+			}, { dir = "col" })
 		end
 		local pane = cfg.preview
 		if pane == "auto" or pane == nil then
@@ -568,6 +588,7 @@ local function host(opts)
 		layout:mount()
 		h.bufnr, h.winid = tree_popup.bufnr, tree_popup.winid
 		h.code_popup, h.tree_popup, h.objects_popup = code_popup, tree_popup, objects_popup
+		h.footer_popup = footer_popup or nil
 		h.pane = pane
 		-- the code pane's window while it is shown; it is a new one each time
 		function h.code_win()
@@ -867,7 +888,32 @@ function M.open(doc, opts)
 	end
 
 	-- shown where the eye is: the float's bottom border, else the winbar
+	-- the footer: the entry under the cursor with everything it has
+	local footer_ns = vim.api.nvim_create_namespace("wayfinder_footer")
+	local function show_footer()
+		local fp = h.footer_popup
+		if not (fp and fp.bufnr and vim.api.nvim_buf_is_valid(fp.bufnr)) then
+			return
+		end
+		local node = tree:get_node()
+		vim.bo[fp.bufnr].modifiable = true
+		vim.api.nvim_buf_set_lines(fp.bufnr, 0, -1, false, { "" })
+		vim.api.nvim_buf_clear_namespace(fp.bufnr, footer_ns, 0, -1)
+		if node then
+			render_line(node, false, true):render(fp.bufnr, footer_ns, 1)
+		end
+		vim.bo[fp.bufnr].modifiable = false
+	end
+	function v.footer_text()
+		local fp = h.footer_popup
+		if not (fp and fp.bufnr and vim.api.nvim_buf_is_valid(fp.bufnr)) then
+			return nil
+		end
+		return table.concat(vim.api.nvim_buf_get_lines(fp.bufnr, 0, -1, false), "\n")
+	end
+
 	local function show_path()
+		show_footer()
 		local path = v.path()
 		if float then
 			pcall(function()
@@ -1406,6 +1452,7 @@ function M.open(doc, opts)
 			tree:set_nodes(build(items, ids), node:get_id())
 			node:expand()
 			tree:render()
+			show_footer()
 			if #items == 0 then
 				vim.notify("wayfinder: nothing found for " .. node.item.label, vim.log.levels.INFO)
 			end

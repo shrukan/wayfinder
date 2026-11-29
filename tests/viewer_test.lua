@@ -1147,6 +1147,34 @@ do
 	)
 end
 
+-- the footer: the entry under the cursor in full, across the float, so
+-- what the tree cuts off can be read
+do
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/v3app/main.go")
+	wayfinder.setup({ bin = assert(os.getenv("WAYFINDER_BIN")) })
+	local v = open(nil, 1)
+	if v then
+		local function footer()
+			return v.footer_text() or ""
+		end
+		vim.api.nvim_win_set_cursor(v.winid(), { line_of(v.bufnr, "tool"), 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = v.bufnr })
+		check(
+			footer():find("tool", 1, true) and footer():find("a v3 tool", 1, true),
+			"footer: the entry in full: " .. footer()
+		)
+		check(not footer():find("│", 1, true), "footer: no guides")
+		vim.api.nvim_win_set_cursor(v.winid(), { line_of(v.bufnr, "site"), 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = v.bufnr })
+		check(
+			footer():find("site", 1, true) and not footer():find("a v3 tool", 1, true),
+			"footer: follows the cursor: " .. footer()
+		)
+		v.close()
+	end
+end
+
 -- plugin and binary must speak the same protocol: an older binary (without
 -- `version`) and one of another protocol are refused, saying what to do
 do
