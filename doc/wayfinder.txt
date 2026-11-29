@@ -37,6 +37,7 @@ Optional, each adding something:
 - gopls running for the module: call trees, callers, implementations,
   |:Wayfinder| flow
 - telescope.nvim: |wayfinder-search| and the package picker with a preview
+- which-key.nvim: lists the keys of each window, with what they do
 - the Go treesitter grammar: objects and signatures in Go's colours
 - a Nerd Font: the icons
 

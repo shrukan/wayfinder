@@ -27,7 +27,8 @@ call hierarchy, so another language needs only its own analyzer beside
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
 - Optional: gopls running for the module (calls, callers, implementations,
   flow), telescope.nvim (search and the package picker with a preview), the
-  Go treesitter grammar (objects in Go's colours), a Nerd Font (icons)
+  Go treesitter grammar (objects in Go's colours), which-key.nvim (lists
+  the keys of each window, with what they do), a Nerd Font (icons)
 
 `:checkhealth wayfinder` checks all of these; `:help wayfinder` has the
 commands, keys and options.
