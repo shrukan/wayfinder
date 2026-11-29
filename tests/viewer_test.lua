@@ -1375,6 +1375,314 @@ do
 	check(not vim.tbl_contains(keys.list("<wincmd-h>"), "<C-L>"), "wincmd: only that direction")
 end
 
+-- peek: the definition under the cursor in a float, from the language
+-- server; peeking inside it goes deeper, q comes back, go opens it
+do
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/flowapp/main.go")
+	vim.bo.filetype = "go"
+	-- as Go's ftplugin sets it, which -u NONE does not load: the doc comment
+	-- above a definition is found by it
+	vim.bo.commentstring = "// %s"
+	local source = vim.api.nvim_get_current_win()
+	local peek = require("wayfinder.peek")
+
+	-- without a language server it says so, and opens nothing
+	notes = {}
+	wayfinder.peek()
+	check(peek.win() == nil, "peek: nothing without a language server")
+	check(
+		table.concat(notes, " "):find("no language server", 1, true),
+		"peek: says why: " .. table.concat(notes, " | ")
+	)
+
+	if vim.fn.executable("gopls") == 1 then
+		local id = vim.lsp.start({ name = "gopls", cmd = { "gopls" }, root_dir = mod })
+		vim.wait(15000, function()
+			local c = vim.lsp.get_client_by_id(id)
+			return c and c.initialized
+		end)
+
+		local buf = vim.api.nvim_get_current_buf()
+		local call = line_of(buf, "store := pick(")
+		local def = line_of(buf, "func pick(")
+		local iface = line_of(buf, "type Store interface")
+		local function at(line, word)
+			local text = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1]
+			vim.api.nvim_win_set_cursor(0, { line, text:find(word, 1, true) - 1 })
+		end
+
+		local function peek_at(kind)
+			local win
+			wayfinder.peek(kind, {
+				on_open = function(w)
+					win = w
+				end,
+			})
+			vim.wait(15000, function()
+				return win ~= nil
+			end)
+
+			return win
+		end
+
+		at(call, "pick")
+		local win = peek_at()
+		check(win ~= nil and win == vim.api.nvim_get_current_win(), "peek: a float, with the focus")
+		if win then
+			check(vim.api.nvim_win_get_config(win).relative ~= "", "peek: it floats")
+			check(vim.api.nvim_win_get_cursor(win)[1] == def, "peek: on the definition")
+			local top = vim.api.nvim_win_call(win, function()
+				return vim.fn.line("w0")
+			end)
+			check(top == def - 1, "peek: its doc comment shown above it: top " .. top)
+			-- pick: one line of comment and seven of function
+			check(
+				not has_go or vim.api.nvim_win_get_height(win) == 7, -- without it: as high as fits
+				"peek: as high as pick: " .. vim.api.nvim_win_get_height(win)
+			)
+			check(vim.fn.maparg("q", "n", false, true).buffer == 1, "peek: q set on the buffer")
+
+			-- deeper: the type pick returns, in the same float
+			at(def, "Store")
+			check(peek_at() == win, "peek: inside, the same float")
+			check(vim.api.nvim_win_get_cursor(win)[1] == iface, "peek: deeper, on Store")
+			local cfg = vim.api.nvim_win_get_config(win)
+			local t = type(cfg.title) == "table" and cfg.title[1][1] or tostring(cfg.title)
+			check(
+				t:find("pick › Store · flowapp/main.go:", 1, true),
+				"peek: the title, the way back and where: " .. t
+			)
+			-- as high as the definition and its doc comment where the Go
+			-- grammar says where it ends: Store and one line of comment
+			check(
+				not has_go or vim.api.nvim_win_get_height(win) == 2,
+				"peek: as high as Store: " .. vim.api.nvim_win_get_height(win)
+			)
+
+			-- q: back to pick, then closed, the cursor where it was
+			vim.api.nvim_feedkeys("q", "x", false)
+			check(peek.win() == win and vim.api.nvim_win_get_cursor(win)[1] == def, "peek: q goes back one")
+			vim.api.nvim_feedkeys("q", "x", false)
+			check(peek.win() == nil and not vim.api.nvim_win_is_valid(win), "peek: q at the first closes")
+			check(vim.api.nvim_get_current_win() == source, "peek: back in the code")
+			check(vim.api.nvim_win_get_cursor(source)[1] == call, "peek: the cursor untouched")
+			check(vim.fn.maparg("q", "n", false, true).buffer ~= 1, "peek: its keys gone again")
+		end
+
+		-- the type of a variable: store is a Store
+		at(call, "store")
+		win = peek_at("type")
+		check(win and vim.api.nvim_win_get_cursor(win)[1] == iface, "peek type: the variable's type")
+
+		-- go: the definition, in the window peeked from, the jump in its jumplist
+		if win then
+			vim.api.nvim_feedkeys("go", "x", false)
+			check(peek.win() == nil, "peek go: the float closes")
+			check(vim.api.nvim_get_current_win() == source, "peek go: in the window peeked from")
+			check(vim.api.nvim_win_get_cursor(source)[1] == iface, "peek go: at the definition")
+			vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "x", false)
+			check(vim.api.nvim_win_get_cursor(source)[1] == call, "peek go: <C-o> comes back")
+		end
+
+		-- leaving the float for another window closes it
+		at(call, "pick")
+		win = peek_at()
+		if win then
+			vim.cmd("wincmd p")
+			vim.wait(200, function()
+				return peek.win() == nil
+			end)
+			check(peek.win() == nil, "peek: leaving it closes it")
+		end
+
+		vim.lsp.get_client_by_id(id):stop(true)
+	end
+end
+
+-- hover, laid out: the declaration without fences, the facts under it, a
+-- rule, the doc; the link that ends the doc goes to a key
+do
+	local hover = require("wayfinder.hover")
+	local md = table.concat({
+		"```go",
+		"type Package struct {",
+		"\tName string",
+		"}",
+		"```",
+		"",
+		"Package mirrors the subset of `go list -json`",
+		"output wayfinder reads, see [List](https://example.com/list).",
+		"",
+		"",
+		"[`golist.Package` on pkg.go.dev](https://pkg.go.dev/x/golist#Package)",
+	}, "\n")
+	local l = hover.layout(md, { "used ×3 in 2 pkgs" }, 80)
+	local text = table.concat(l.lines, "\n")
+	check(not text:find("```", 1, true), "hover: no fences: " .. text)
+	check(l.lines[1] == "type Package struct {", "hover: the declaration first: " .. l.lines[1])
+	check(l.lines[4] == "used ×3 in 2 pkgs", "hover: the facts under it: " .. tostring(l.lines[4]))
+	check(l.lines[5]:gsub("─", "") == "" and #l.lines[5] > 0, "hover: then a rule: " .. tostring(l.lines[5]))
+	check(
+		l.lines[6] == "Package mirrors the subset of go list -json output wayfinder reads, see List.",
+		"hover: the doc, one paragraph, marks gone: " .. tostring(l.lines[6])
+	)
+	check(#l.lines == 6, "hover: the closing link out of the text: " .. #l.lines)
+	check(l.more == "https://pkg.go.dev/x/golist#Package", "hover: the closing link on a key: " .. tostring(l.more))
+	check(l.links[1] and l.links[1][4] == "https://example.com/list", "hover: a link in the text is kept")
+	local plain = hover.layout("just words", nil, 80)
+	check(#plain.lines == 1 and plain.lines[1] == "just words", "hover: plain text as it is")
+end
+
+-- the hover from gopls: Go's facts under the declaration; the hover again
+-- goes into it, q closes
+if vim.fn.executable("gopls") == 1 then
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/flowapp/main.go")
+	vim.bo.filetype = "go"
+	local hover = require("wayfinder.hover")
+	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+	local id = vim.lsp.start({ name = "gopls", cmd = { "gopls" }, root_dir = mod })
+	vim.wait(15000, function()
+		local c = vim.lsp.get_client_by_id(id)
+		return c and c.initialized
+	end)
+
+	local buf = vim.api.nvim_get_current_buf()
+	local call = line_of(buf, "store := pick(")
+	local text = vim.api.nvim_buf_get_lines(buf, call - 1, call, false)[1]
+	vim.api.nvim_win_set_cursor(0, { call, text:find("pick", 1, true) - 1 })
+	local source = vim.api.nvim_get_current_win()
+	local win
+	wayfinder.hover({
+		on_open = function(w)
+			win = w
+		end,
+	})
+	vim.wait(20000, function()
+		return win ~= nil
+	end)
+
+	check(win ~= nil, "hover: a float")
+	if win then
+		local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+		local all = table.concat(lines, "\n")
+		check(lines[1] == "func pick(memory bool) Store", "hover: the signature first: " .. lines[1])
+		check(lines[2] == "effects: fs", "hover: wayfinder's facts under it: " .. tostring(lines[2]))
+		check(not all:find("```", 1, true), "hover: no fences")
+		check(all:find("pick chooses where to store", 1, true), "hover: the doc")
+		check(vim.api.nvim_get_current_win() == source, "hover: the focus stays in the code")
+		local cfg = vim.api.nvim_win_get_config(win)
+		local title = type(cfg.title) == "table" and cfg.title[1][1] or ""
+		check(title:find("pick · flowapp/main.go", 1, true), "hover: where it is declared: " .. title)
+
+		wayfinder.hover()
+		check(vim.api.nvim_get_current_win() == win, "hover: again goes into it")
+		vim.api.nvim_feedkeys("q", "x", false)
+		check(hover.win() == nil, "hover: q closes")
+		check(vim.api.nvim_get_current_win() == source, "hover: back in the code")
+	end
+
+	-- moving the cursor closes it
+	win = nil
+	wayfinder.hover({
+		on_open = function(w)
+			win = w
+		end,
+	})
+	vim.wait(20000, function()
+		return win ~= nil
+	end)
+
+	if win then
+		vim.api.nvim_win_set_cursor(0, { call + 1, 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+		check(hover.win() == nil, "hover: moving on closes it")
+	end
+
+	vim.lsp.get_client_by_id(id):stop(true)
+end
+
+-- peek and hover are not Go's: with another language's server they work
+-- the same, without the Go facts (LUA_LS: lua-language-server, where it is)
+do
+	local bin = os.getenv("LUA_LS") or "lua-language-server"
+	if vim.fn.executable(bin) == 1 then
+		vim.cmd("only")
+		local dir = vim.fn.tempname()
+		vim.fn.mkdir(dir, "p")
+		vim.fn.writefile({
+			"-- greet says hello to name.",
+			"---@param name string",
+			"local function greet(name)",
+			'\treturn "hi " .. name',
+			"end",
+			"",
+			'return greet("x")',
+		}, dir .. "/greet.lua")
+		vim.cmd.edit(dir .. "/greet.lua")
+		vim.bo.filetype = "lua"
+		vim.bo.commentstring = "-- %s"
+		local id = vim.lsp.start({ name = "lua_ls", cmd = { bin }, root_dir = dir })
+		vim.wait(20000, function()
+			local c = vim.lsp.get_client_by_id(id)
+			return c and c.initialized
+		end)
+
+		vim.api.nvim_win_set_cursor(0, { 7, 8 })
+		local win
+		-- the server may still be reading the file: ask until it answers
+		vim.wait(20000, function()
+			if not win then
+				wayfinder.peek(nil, {
+					on_open = function(w)
+						win = w
+					end,
+				})
+				vim.wait(1000, function()
+					return win ~= nil
+				end)
+			end
+
+			return win ~= nil
+		end, 500)
+
+		check(win ~= nil, "lua peek: a float")
+		if win then
+			check(vim.api.nvim_win_get_cursor(win)[1] == 3, "lua peek: on the definition")
+			-- the Lua grammar comes with Neovim: the function and its comments
+			check(
+				vim.api.nvim_win_get_height(win) == 5,
+				"lua peek: as high as greet: " .. vim.api.nvim_win_get_height(win)
+			)
+			vim.api.nvim_feedkeys("q", "x", false)
+		end
+
+		win = nil
+		vim.api.nvim_win_set_cursor(0, { 7, 8 })
+		wayfinder.hover({
+			on_open = function(w)
+				win = w
+			end,
+		})
+		vim.wait(20000, function()
+			return win ~= nil
+		end)
+
+		check(win ~= nil, "lua hover: a float")
+		if win then
+			local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+			local all = table.concat(lines, "\n")
+			check(lines[1]:find("function greet", 1, true), "lua hover: the declaration first: " .. lines[1])
+			check(not all:find("```", 1, true), "lua hover: no fences: " .. all)
+			check(not all:find("effects", 1, true), "lua hover: no Go facts")
+			require("wayfinder.hover").close()
+		end
+
+		vim.lsp.get_client_by_id(id):stop(true)
+	end
+end
+
 -- plugin and binary must speak the same protocol: an older binary (without
 -- `version`) and one of another protocol are refused, saying what to do
 do

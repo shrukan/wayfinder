@@ -48,6 +48,8 @@ step, so the name is enough:
     { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
     { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from this function" },
     { "<leader>oo", "<cmd>Wayfinder objects<cr>", desc = "Objects sidebar" },
+    { "<leader>cd", "<cmd>Wayfinder peek<cr>", desc = "Peek definition" },
+    { "<leader>ce", "<cmd>Wayfinder hover<cr>", desc = "Hover" },
   },
   opts = {},
 }
@@ -108,6 +110,8 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 | `:Wayfinder cmds` | the command tree |
 | `:Wayfinder flow` | the function under the cursor: what it calls, and with `gr` who calls it |
 | `:Wayfinder objects` | toggles the objects sidebar beside the code |
+| `:Wayfinder peek [type]` | the definition under the cursor (or its type's) in a float, from any language server |
+| `:Wayfinder hover` | what the language server says about the symbol, laid out, with wayfinder's facts for Go |
 
 They are all one tree with the same keys: everything opens in place, read
 when first opened and kept until a Go file is saved, so opening it again or
@@ -144,6 +148,22 @@ whole doc. `O` switches between code and objects, `p` hides the pane.
 
 **The objects sidebar** (`:Wayfinder objects`) is that list for the
 function your cursor is in while you edit, in a window on the right.
+
+**The peek** (`:Wayfinder peek`) shows the definition of the symbol under
+the cursor in a float below it, with its doc comment. It is the file's own
+buffer, so you can edit it there. Peek again inside it to go deeper; `q`
+goes back one level and closes at the first, `go` opens the file in your
+window (`<C-o>` returns), `<C-v>` `<C-x>` `<C-t>` in a split or tab. It
+works with any language server, not only gopls. The title shows the way
+back and where the definition is, and the float is as high as the
+definition.
+
+**The hover** (`:Wayfinder hover`) is the language server's hover, laid
+out: the declaration first as highlighted code (no ```` ``` ```` fences),
+then the doc, with its closing link (pkg.go.dev) on `gx`. For Go it adds
+what wayfinder knows under the declaration: `used ×3 in 2 pkgs`,
+`complex 18`, `effects: fs`. Any language server works; only the Go facts
+are Go's.
 
 ## Keys
 
@@ -268,6 +288,8 @@ also on the tree's lines.
     footer = true,       -- the entry under the cursor in full, below the panes
   },
   sidebar = { width = 50 },
+  peek = { height = 20 }, -- the peek's float, at most
+  hover = { max_width = 80, max_height = 20 },
   keys = {},             -- see Keys
 }
 ```

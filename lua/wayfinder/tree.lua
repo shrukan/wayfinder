@@ -93,6 +93,8 @@ local links = {
 	WayfinderGuide = "NonText",
 	WayfinderWhere = "NonText",
 	WayfinderPath = "Title",
+	WayfinderHoverCode = "@markup.raw",
+	WayfinderHoverLink = "@markup.link",
 	-- many colorschemes give CursorLine the float background, which hides the
 	-- cursor line in a float; Visual stands out from both
 	WayfinderCursorLine = "Visual",
@@ -2363,5 +2365,6 @@ end
 M.build = build
 M.render_line = render_line
 M.win_opts = win_opts
+M.held_elsewhere = held_elsewhere
 
 return M

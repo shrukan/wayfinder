@@ -48,6 +48,23 @@ M.defaults = {
 		activate = { "<CR>", "o", "<Tab>" },
 		close = "q",
 	},
+	-- the peek: set on the peeked file's buffer while the float shows it
+	peek = {
+		close = "q", -- back to the definition before, or close
+		open = "go",
+		-- as pickers have them (Telescope, fzf-lua); Vim's own window keys
+		-- too, which would fail in a float
+		vsplit = { "<C-v>", "<C-w>v", "<C-w><C-v>" },
+		split = { "<C-x>", "<C-w>s", "<C-w><C-s>" },
+		tab = "<C-t>",
+		next = "<C-n>", -- where there are several definitions
+		prev = "<C-p>",
+	},
+	-- the hover, once you are in it (the hover again goes into it)
+	hover = {
+		close = "q",
+		link = "gx", -- the link under the cursor, else the doc's (pkg.go.dev)
+	},
 }
 
 --- The defaults with the user's keys over them, action by action: a user's
@@ -162,6 +179,19 @@ M.descriptions = {
 	sidebar = {
 		activate = "definition / open group",
 		close = "close",
+	},
+	peek = {
+		close = "back, or close the peek",
+		open = "open the file here",
+		vsplit = "open in a split on the right",
+		split = "open in a split below",
+		tab = "open in a tab",
+		next = "next definition",
+		prev = "previous definition",
+	},
+	hover = {
+		close = "close",
+		link = "open the link",
 	},
 }
 

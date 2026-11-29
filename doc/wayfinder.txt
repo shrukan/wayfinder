@@ -116,6 +116,29 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     objects     toggle the objects sidebar: what the function under the
                 cursor works with, in a window on the right
 
+                                                             *wayfinder-peek*
+:Wayfinder peek [type]
+    The definition of the symbol under the cursor, or with type of its
+    type, in a float below the cursor, its doc comment above it. It needs
+    a language server that answers the request, any language's. The float
+    shows the file's own buffer: read, search, edit and save there. Peeking
+    again from inside it shows the next definition in its place; `q` goes
+    back one, and closes the float at the first. Leaving the float closes
+    it. The title shows the way back and where the definition is; the
+    float is as high as the definition, where a treesitter grammar says
+    where it ends. From Lua: `require("wayfinder").peek()`, `.peek("type")`.
+
+                                                            *wayfinder-hover*
+:Wayfinder hover
+    What the language server says about the symbol under the cursor, laid
+    out: the declaration first, highlighted as code (no ``` fences), then
+    the doc; the link a doc ends with (pkg.go.dev) moves onto `gx`. For Go
+    in the module, what wayfinder knows of it comes under the declaration:
+    used ×n in m pkgs, complex n, effects, written in. Any language's
+    server will do; the Go facts need `wayfinder-go`. Moving the cursor
+    closes it; the hover again goes into it. From Lua:
+    `require("wayfinder").hover()`.
+
 ==============================================================================
 6. KEYS                                                        *wayfinder-keys*
 
@@ -159,6 +182,18 @@ In the objects sidebar:
     o  <Tab>      fold a group
     q             close
 
+In the peek (|wayfinder-peek|):
+    q             back to the definition before, or close
+    go            open the file here, at the cursor (<C-o> comes back)
+    <C-v>  <C-x>  open it in a split on the right, below (also <C-w>v,
+                  <C-w>s)
+    <C-t>         open it in a tab
+    <C-n>  <C-p>  next / previous definition, where there are several
+
+In the hover (|wayfinder-hover|), once you are in it:
+    q             close
+    gx            open the link under the cursor, else the doc's
+
 ==============================================================================
 7. VIEWS                                                      *wayfinder-views*
 
@@ -201,12 +236,14 @@ file is saved.
       },
       split = { position = "left", size = 60 },
       sidebar = { width = 50 },
+      peek = { height = 20 },        -- the peek's float, at most
+      hover = { max_width = 80, max_height = 20 },
       keys = { ... },                -- see |wayfinder-config-keys|
     }
 <
                                                         *wayfinder-config-keys*
 keys sets the keys of wayfinder's windows, by window (`tree`, `code`,
-`objects`, `sidebar`) and action. An action takes a key, a list of keys, or
+`objects`, `sidebar`, `peek`, `hover`) and action. An action takes a key, a list of keys, or
 `false` for none; a list replaces the default list. The help (`?`, `g?`) and
 the hints in the borders show the keys as they are set, and every key has a
 description, so which-key lists them. Example: >lua
@@ -226,7 +263,8 @@ The actions and their defaults: `require("wayfinder.keys").defaults`. In
 the tree: activate toggle expand collapse expand_all collapse_all parent
 jump open preview focus_code mode package back callers info search details
 help close. In the code pane: tree objects open help. In the objects pane:
-activate tree code mode help. In the sidebar: activate close.
+activate tree code mode help. In the sidebar: activate close. In the peek:
+close open vsplit split tab next prev. In the hover: close link.
 
                                                          *wayfinder-config-bin*
 bin is the name or path of `wayfinder-go`.

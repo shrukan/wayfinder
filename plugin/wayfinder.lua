@@ -40,7 +40,11 @@ end, {
 	complete = function(_, line)
 		local fs = require("wayfinder")
 		local n = #vim.split(vim.trim(line), "%s+") - (line:match("%s$") and 0 or 1)
-		return n <= 1 and fs.views or fs.layouts
+		if n <= 1 then
+			return fs.views
+		end
+
+		return vim.split(vim.trim(line), "%s+")[2] == "peek" and fs.peeks or fs.layouts
 	end,
-	desc = "Open a wayfinder view of the current Go module: :Wayfinder [cmds|pkg] [current|split|float] [package]",
+	desc = "Open a wayfinder view of the current Go module: :Wayfinder [cmds|pkg] [current|split|float] [package], or :Wayfinder peek [type]",
 })

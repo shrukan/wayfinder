@@ -38,13 +38,21 @@ M.config = {
 	-- :Wayfinder objects: the objects of the function at the cursor, in a
 	-- window on the right
 	sidebar = { width = 50 },
+	-- :Wayfinder peek: the definition under the cursor in a float below it,
+	-- at most this many lines high
+	peek = { height = 20 },
+	-- :Wayfinder hover: what the language server says about the symbol under
+	-- the cursor, and for Go what wayfinder knows; the float at most this big
+	hover = { max_width = 80, max_height = 20 },
 	-- the keys of wayfinder's windows, by window and action: a key, a list
 	-- of keys, or false for none; see require("wayfinder.keys").defaults
 	keys = require("wayfinder.keys").defaults,
 }
 
--- views whose JSON is a wayfinder tree document, and the objects sidebar
-M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects" }
+-- views whose JSON is a wayfinder tree document, the objects sidebar, and
+-- the peek and the hover, which need a language server
+M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects", "peek", "hover" }
+M.peeks = { "definition", "type" }
 M.layouts = { "float", "current", "split" }
 
 function M.setup(opts)
@@ -241,6 +249,14 @@ function M.run(view, opts)
 		)
 	end
 
+	if view == "peek" then
+		return M.peek(opts.target, opts)
+	end
+
+	if view == "hover" then
+		return M.hover(opts)
+	end
+
 	if not check_bin() then
 		return
 	end
@@ -325,6 +341,22 @@ function M.run(view, opts)
 			opts.on_open(viewer)
 		end
 	end)
+end
+
+--- Peeks at the definition of the symbol under the cursor, in a float.
+---@param kind? "definition"|"type" the symbol's definition (default) or its type's
+---@param opts? { on_open?: fun(win: integer) }
+function M.peek(kind, opts)
+	require("wayfinder.tree") -- its highlight groups
+	require("wayfinder.peek").open(kind ~= "" and kind or nil, opts)
+end
+
+--- Shows what the language server says about the symbol under the cursor,
+--- and for Go what wayfinder knows of it; when shown, goes into it.
+---@param opts? { on_open?: fun(win: integer) }
+function M.hover(opts)
+	require("wayfinder.tree") -- its highlight groups
+	require("wayfinder.hover").open(opts)
 end
 
 --- Opens another view from a viewer, which closes; back() returns to it,
