@@ -34,14 +34,53 @@ commands, keys and options.
 
 ## Install
 
-With lazy.nvim ([nui.nvim](https://github.com/MunifTanjim/nui.nvim) draws the tree):
+wayfinder has no keys of its own outside its windows and needs no `setup()`
+call; `setup()` only changes options. The plugin and the `wayfinder-go`
+binary come from the same repository: install the plugin, then build the
+binary from it (each way below shows how), and rebuild it after updates;
+wayfinder says so when plugin and binary do not match.
+
+### vim.pack (Neovim 0.12)
+
+Neovim's own package manager. The `PackChanged` hook builds the binary on
+install and update; it must come before `vim.pack.add()`:
+
+```lua
+vim.api.nvim_create_autocmd("PackChanged", {
+  callback = function(ev)
+    local name, kind = ev.data.spec.name, ev.data.kind
+    if name == "wayfinder" and (kind == "install" or kind == "update") then
+      vim.system({ "go", "install", "./cmd/wayfinder-go" }, { cwd = ev.data.path }):wait()
+    end
+  end,
+})
+
+vim.pack.add({
+  "https://github.com/MunifTanjim/nui.nvim",
+  "https://github.com/shrukan/wayfinder",
+})
+
+vim.keymap.set("n", "<leader>ow", "<cmd>Wayfinder<cr>", { desc = "Explore the module" })
+vim.keymap.set("n", "<leader>of", "<cmd>Wayfinder flow<cr>", { desc = "Flow from this function" })
+vim.keymap.set("n", "<leader>oo", "<cmd>Wayfinder objects<cr>", { desc = "Objects sidebar" })
+```
+
+`vim.pack.update()` updates both; the hook rebuilds the binary.
+
+### lazy.nvim
+
+The repository has a `lazy.lua`, so the name alone brings nui.nvim, the
+build step and loading on `:Wayfinder`:
+
+```lua
+{ "shrukan/wayfinder" }
+```
+
+With keys and options:
 
 ```lua
 {
-  "shrukan/wayfinder", -- or dir = "/path/to/a/checkout"
-  dependencies = { "MunifTanjim/nui.nvim" },
-  build = "go install ./cmd/wayfinder-go",
-  cmd = "Wayfinder",
+  "shrukan/wayfinder",
   keys = {
     { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
     { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from this function" },
@@ -54,15 +93,31 @@ With lazy.nvim ([nui.nvim](https://github.com/MunifTanjim/nui.nvim) draws the tr
 }
 ```
 
-Without a build step, install the binary yourself:
+`:Lazy build wayfinder` rebuilds the binary by hand.
+
+### Packages (Neovim 0.11, no plugin manager)
+
+Neovim loads everything under `pack/*/start` of its data directory:
+
+```sh
+dir=~/.local/share/nvim/site/pack/wayfinder/start
+git clone https://github.com/MunifTanjim/nui.nvim "$dir/nui.nvim"
+git clone https://github.com/shrukan/wayfinder "$dir/wayfinder"
+(cd "$dir/wayfinder" && go install ./cmd/wayfinder-go)
+nvim -c "helptags $dir/wayfinder/doc" -c q
+```
+
+After a `git pull`, run the `go install` again.
+
+### The binary
+
+Every way above runs `go install ./cmd/wayfinder-go` in the plugin's
+directory; the binary lands in `$(go env GOPATH)/bin`, which must be on
+`PATH` (or set `bin` to its path). Without the plugin's checkout:
 
 ```sh
 go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
 ```
-
-It lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set `bin`).
-After updating the plugin, rebuild it (`:Lazy build wayfinder`); wayfinder
-says so when plugin and binary do not match.
 
 ## Quick start
 
@@ -371,17 +426,33 @@ package with a dozen importers).
 
 ### Tests
 
+With [Task](https://taskfile.dev):
+
 ```sh
-go test ./...
-go build -o /tmp/wayfinder-go ./cmd/wayfinder-go
-WAYFINDER_BIN=/tmp/wayfinder-go NUI=~/.local/share/nvim/lazy/nui.nvim \
-  GO_TS=~/.local/share/nvim/site,~/.local/share/nvim/lazy/nvim-treesitter/runtime \
-  nvim --headless -u NONE -l tests/viewer_test.lua
+task test        # Go tests, then the viewer's tests in a headless Neovim
+task lint        # gofmt, golangci-lint, stylua
+task fmt
 ```
+
+The viewer's tests clone nui.nvim into `.tests/` (or use `NUI=<checkout>`),
+use gopls when it is installed, and the Go treesitter grammar when `GO_TS`
+names where it is (`GO_TS=~/.local/share/nvim/site`); `NVIM=<path>` tests
+another Neovim. CI runs them on the oldest supported Neovim and the newest.
 
 `internal/cmds/testdata` holds programs written against the real libraries
 in the styles their docs show, plus a library module whose commands a
 program mounts.
+
+## Contributing
+
+Code leaves a blank line after a block (a closing `}` or `end`) before the
+next statement; golangci-lint checks it in Go (`wsl_v5`'s `after-block`),
+and `task fmt` adds the missing ones.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
+(`feat:`, `fix:`, `docs:`, …), which CI checks. release-please builds the
+changelog and the next version from them: it keeps a release pull request
+open, and merging it tags the release.
 
 ## License
 

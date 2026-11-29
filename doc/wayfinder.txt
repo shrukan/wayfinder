@@ -48,27 +48,40 @@ directive of the module it reads, as gopls must.
 ==============================================================================
 3. INSTALL                                                  *wayfinder-install*
 
-With lazy.nvim: >lua
-    {
-      "shrukan/wayfinder",
-      dependencies = { "MunifTanjim/nui.nvim" },
-      build = "go install ./cmd/wayfinder-go",
-      cmd = "Wayfinder",
-      keys = {
-        { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
-        { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from here" },
-        { "<leader>oo", "<cmd>Wayfinder objects<cr>", desc = "Objects" },
-      },
-      opts = {},
-    }
+The plugin and the `wayfinder-go` binary come from the same repository:
+install the plugin, then build the binary in its directory with
+`go install ./cmd/wayfinder-go`, and again after updates. No `setup()` call
+is needed; it only changes options (|wayfinder-config|).
+
+vim.pack (Neovim 0.12), the hook before |vim.pack.add()|: >lua
+    vim.api.nvim_create_autocmd("PackChanged", {
+      callback = function(ev)
+        local name, kind = ev.data.spec.name, ev.data.kind
+        if name == "wayfinder" and (kind == "install" or kind == "update") then
+          vim.system({ "go", "install", "./cmd/wayfinder-go" },
+            { cwd = ev.data.path }):wait()
+        end
+      end,
+    })
+    vim.pack.add({
+      "https://github.com/MunifTanjim/nui.nvim",
+      "https://github.com/shrukan/wayfinder",
+    })
 <
-Without a plugin manager's build step: >sh
-    go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
+lazy.nvim, which reads the repository's `lazy.lua` (nui.nvim, the build
+step, loading on |:Wayfinder|): >lua
+    { "shrukan/wayfinder", keys = { { "<leader>ow", "<cmd>Wayfinder<cr>" } } }
+<
+Packages (|packages|), without a plugin manager: >sh
+    dir=~/.local/share/nvim/site/pack/wayfinder/start
+    git clone https://github.com/MunifTanjim/nui.nvim "$dir/nui.nvim"
+    git clone https://github.com/shrukan/wayfinder "$dir/wayfinder"
+    (cd "$dir/wayfinder" && go install ./cmd/wayfinder-go)
 <
 The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
-|wayfinder-config-bin|. After updating the plugin, rebuild the binary
-(`:Lazy build wayfinder`); wayfinder says so when they do not match.
-
+|wayfinder-config-bin|. Without the plugin's checkout: >sh
+    go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
+<
 ==============================================================================
 4. QUICK START                                           *wayfinder-quickstart*
 
