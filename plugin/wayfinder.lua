@@ -4,6 +4,14 @@ end
 
 vim.g.loaded_wayfinder = true
 
+-- :help wayfinder needs doc/tags, which plugin managers build on install;
+-- a checkout used in place (lazy.nvim's dev, a clone in pack/) has none, so
+-- it is built once here
+local doc = vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2))), "doc")
+if vim.fn.filereadable(doc .. "/tags") == 0 and vim.fn.isdirectory(doc) == 1 then
+	pcall(vim.cmd.helptags, vim.fn.fnameescape(doc))
+end
+
 -- client:request() and friends: older Neovims would fail in the middle of
 -- a view, so the command only says what is needed
 if vim.fn.has("nvim-0.11") == 0 then
