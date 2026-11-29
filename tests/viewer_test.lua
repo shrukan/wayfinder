@@ -30,6 +30,12 @@ end
 -- a screen the size of a real one: below 140 columns the right pane would
 -- start hidden
 vim.o.columns, vim.o.lines = 200, 50
+-- moving between windows as many configs map it: the panes of the float
+-- take these keys over, as they take Vim's own <C-w>h
+for _, dir in ipairs({ "h", "j", "k", "l" }) do
+	vim.keymap.set("n", "<C-" .. dir .. ">", "<C-w><C-" .. dir .. ">")
+end
+
 -- without a UI, Neovim 0.12's :redraw sometimes crashes on a screen this
 -- size once floats have come and gone (with a UI the same test passes);
 -- there is nothing to draw headless, so redraws are skipped
@@ -1302,6 +1308,18 @@ do
 	end
 
 	wayfinder.setup({ keys = keys.defaults })
+end
+
+-- the panes move on the keys that move between windows: Vim's own, and the
+-- user's mappings that run a window move
+do
+	local keys = require("wayfinder.keys")
+	check(vim.tbl_contains(keys.list("<wincmd-l>"), "<C-w>l"), "wincmd: Vim's own key")
+	check(keys.list("<wincmd-l>")[1] == "<C-L>", "wincmd: the user's mapping first, for help and hints")
+	vim.keymap.set("n", "<M-l>", "<cmd>wincmd l<cr>")
+	check(vim.tbl_contains(keys.list("<wincmd-l>"), "<M-l>"), "wincmd: a mapping to :wincmd l")
+	vim.keymap.del("n", "<M-l>")
+	check(not vim.tbl_contains(keys.list("<wincmd-h>"), "<C-L>"), "wincmd: only that direction")
 end
 
 -- plugin and binary must speak the same protocol: an older binary (without

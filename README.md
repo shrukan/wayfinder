@@ -125,7 +125,8 @@ go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest
 2. `:Wayfinder` opens the module: its commands (if it has a CLI) and its
    packages, the ones the module relies on most first.
 3. Move with `j`/`k`: the code of the entry under the cursor shows beside
-   the tree. `<CR>` opens an entry, `<C-l>` goes into the code.
+   the tree. `<CR>` opens an entry, `<C-w>l` (or your own window key,
+   such as `<C-l>`) goes into the code.
 4. Open a package: its entry points, types, state and files. `gp` on any
    entry opens its package, `<C-o>` comes back.
 5. On a function, `<CR>` shows what it calls, `gr` who calls it.
@@ -170,7 +171,7 @@ one, unless the package is named as the command is.
 | Key | In the tree |
 |---|---|
 | `<CR>` | toggle an entry with children; on a leaf (a handler), go into the code |
-| `gd` / `<C-l>` / `<C-w>l` | go into the code of any entry |
+| `gd` / `<C-w>l` | go into the code of any entry (also your own window key, such as `<C-l>`) |
 | `go` | open the code for real in the window below, and close the float |
 | `o` / `<Tab>` | toggle |
 | `l` / `h` | expand / collapse, or go to the parent |
@@ -202,8 +203,8 @@ cycles through code and objects, the code alone, and the objects alone, the
 whole height. Where the float is under 40 lines there is no room for both:
 it starts with the code, and `O` switches to the objects alone
 (`float.objects = "auto" | true | false`, `float.objects_height = "35%"`,
-`float.stack_lines = 40`). `<C-l>` goes into the code, and from there
-`<C-k>` up into the objects, `<C-j>` back down. In the objects, `<CR>`
+`float.stack_lines = 40`). `<C-w>l` goes into the code, and from there
+`<C-w>k` up into the objects, `<C-w>j` back down (or your own window keys). In the objects, `<CR>`
 shows an object's definition in the code below, and the cursor stays for
 the next one. `p` hides the pane so the tree gets the whole width, and on a
 screen narrower than 140 columns it starts hidden (`float.preview` sets it:
@@ -233,6 +234,12 @@ opts = {
   },
 }
 ```
+
+Moving between the panes of the float uses the keys that move between
+windows, written `"<wincmd-l>"` (h, j, k): Vim's `<C-w>l` and your own
+mappings that run a window move, such as `<C-l>` mapped to `<C-w><C-l>`. A
+mapping to a Lua function (smart-splits, tmux navigators) cannot be read;
+add its key by name.
 
 The actions and their defaults are in `require("wayfinder.keys").defaults`
 and `:help wayfinder-config-keys`.

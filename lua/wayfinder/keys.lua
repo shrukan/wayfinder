@@ -16,7 +16,7 @@ M.defaults = {
 		jump = "gd", -- into the code of the entry
 		open = "go", -- open the code for real (a float closes)
 		preview = "p", -- float: hide or show the right pane; else preview
-		focus_code = { "<C-l>", "<C-w>l", "<C-w><C-l>" }, -- float only
+		focus_code = "<wincmd-l>", -- float only
 		mode = "O", -- float only: code, objects above the code, objects
 		package = "gp",
 		back = "<C-o>",
@@ -30,16 +30,16 @@ M.defaults = {
 	-- the code pane of the float: set on the file's buffer while it has the
 	-- focus, removed after
 	code = {
-		tree = { "q", "<C-h>", "<C-w>h", "<C-w><C-h>" },
-		objects = { "<C-k>", "<C-w>k", "<C-w><C-k>" },
+		tree = { "q", "<wincmd-h>" },
+		objects = "<wincmd-k>",
 		open = "go",
 		help = "g?",
 	},
 	-- the objects pane of the float
 	objects = {
 		activate = { "<CR>", "o", "<Tab>" },
-		tree = { "q", "<C-h>", "<C-w>h", "<C-w><C-h>" },
-		code = { "<C-j>", "<C-w>j", "<C-w><C-j>" },
+		tree = { "q", "<wincmd-h>" },
+		code = "<wincmd-j>",
 		mode = "O",
 		help = "g?",
 	},
@@ -64,17 +64,62 @@ function M.merge(defaults, user)
 	return out
 end
 
---- The keys a spec names: none for false or nil.
+-- Floats are out of reach of Vim's window commands, so the panes move
+-- between themselves on the keys that move between windows: <C-w>h and
+-- <C-w><C-h>, and the user's own mappings that do it (<C-h> mapped to
+-- <C-w><C-h>, or to :wincmd h). A mapping to a Lua function cannot be read;
+-- such keys go into the config by name.
+local function moves_to(rhs)
+	-- <C-j> and <C-h> are the same keys as <NL> and <BS>, and Neovim
+	-- reports them so
+	rhs = (rhs or ""):lower():gsub("%s+", " "):gsub("<nl>", "<c-j>"):gsub("<bs>", "<c-h>")
+	return rhs:match("^<c%-w><c%-([hjkl])>$")
+		or rhs:match("^<c%-w>([hjkl])$")
+		or rhs:match("^<cmd>%s*wincmd ([hjkl])%s*<cr>$")
+		or rhs:match("^:%s*wincmd ([hjkl])%s*<cr>$")
+end
+
+--- The keys that move to the window in direction dir (h, j, k or l): the
+--- user's own first, as the help and hints show the first ones.
+function M.window_keys(dir)
+	local out = {}
+	for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+		if moves_to(m.rhs) == dir and not vim.tbl_contains(out, m.lhs) then
+			out[#out + 1] = m.lhs
+		end
+	end
+
+	for _, k in ipairs({ "<C-w>" .. dir, "<C-w><C-" .. dir .. ">" }) do
+		if not vim.tbl_contains(out, k) then
+			out[#out + 1] = k
+		end
+	end
+
+	return out
+end
+
+--- The keys a spec names: none for false or nil; "<wincmd-l>" (h, j, k)
+--- stands for the keys that move to that window.
 function M.list(spec)
 	if not spec then
 		return {}
 	end
 
 	if type(spec) == "string" then
-		return { spec }
+		spec = { spec }
 	end
 
-	return spec
+	local out = {}
+	for _, key in ipairs(spec) do
+		local dir = key:match("^<wincmd%-([hjkl])>$")
+		for _, k in ipairs(dir and M.window_keys(dir) or { key }) do
+			if not vim.tbl_contains(out, k) then
+				out[#out + 1] = k
+			end
+		end
+	end
+
+	return out
 end
 
 -- what each action does, as which-key and :map show it

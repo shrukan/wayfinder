@@ -89,7 +89,8 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
 2. `:Wayfinder` opens the module: its commands (if it has a CLI) and its
    packages, the ones the module relies on most first.
 3. Move with `j`/`k`; the code of the entry under the cursor shows beside
-   the tree, and the entry itself in full in the footer below. `<CR>` opens an entry, `<C-l>` goes into the code.
+   the tree, and the entry itself in full in the footer below. `<CR>`
+   opens an entry, `<C-w>l` (or your own window key) goes into the code.
 4. Open a package: its entry points, types, state and files. `gp` on any
    entry opens its package; `<C-o>` comes back.
 5. On a function, `<CR>` shows what it calls and `gr` who calls it.
@@ -115,9 +116,12 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
 ==============================================================================
 6. KEYS                                                        *wayfinder-keys*
 
+The window keys below (`<C-w>h` …) are also your own mappings that move
+between windows, such as `<C-h>` mapped to `<C-w><C-h>` (|wayfinder-config-keys|).
+
 In a tree:
     <CR>          open or close an entry; on a leaf, go into its code
-    gd  <C-l>     go into the code of the entry (float: the code pane)
+    gd  <C-w>l    go into the code of the entry (float: the code pane)
     go            open the code for real in the window below and close
     o  <Tab>      open or close
     l  h          open / close, or go to the parent
@@ -137,15 +141,15 @@ In a tree:
     q             close
 
 In the code pane (an ordinary buffer: read, search, edit):
-    q  <C-h>      back to the tree
-    <C-k>         up to the objects, when they are above the code
+    q  <C-w>h     back to the tree
+    <C-w>k        up to the objects, when they are above the code
     go            open the file for real here and close
     g?            these keys
 
 In the objects pane:
     <CR>          an object's definition in the code below
-    <C-j>         down to the code
-    q  <C-h>      back to the tree
+    <C-w>j        down to the code
+    q  <C-w>h     back to the tree
 
 In the objects sidebar:
     <CR>          an object's definition, in the window you edit in
@@ -208,6 +212,13 @@ description, so which-key lists them. Example: >lua
       sidebar = { close = "Q" },
     }
 <
+`"<wincmd-h>"` (j, k, l) stands for the keys that move to that window: Vim's
+`<C-w>h` and `<C-w><C-h>`, and your own mappings that run a window move, such
+as `<C-h>` mapped to `<C-w><C-h>` or `<cmd>wincmd h<cr>`. Floats are out of
+reach of Vim's window commands, so the panes of the float take these keys
+over; a mapping to a Lua function (smart-splits, tmux navigators) cannot be
+read, so add its key by name.
+
 The actions and their defaults: `require("wayfinder.keys").defaults`. In
 the tree: activate toggle expand collapse expand_all collapse_all parent
 jump open preview focus_code mode package back callers info search details
