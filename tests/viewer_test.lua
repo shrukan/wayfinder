@@ -1704,6 +1704,134 @@ if vim.fn.executable("gopls") == 1 then
 	vim.lsp.get_client_by_id(id):stop(true)
 end
 
+-- flow is not Go's either: any server with a call hierarchy (TS_LS:
+-- typescript-language-server, where it is); no wayfinder-go involved
+do
+	local bin = os.getenv("TS_LS") or "typescript-language-server"
+	if vim.fn.executable(bin) == 1 then
+		vim.cmd("only")
+		local dir = vim.fn.tempname()
+		vim.fn.mkdir(dir, "p")
+		vim.fn.writefile({ "{}" }, dir .. "/tsconfig.json")
+		vim.fn.writefile({
+			"function a(): number {",
+			"  return 1;",
+			"}",
+			"",
+			"function b(): number {",
+			"  return a();",
+			"}",
+			"",
+			"export function c(): number {",
+			"  return b() + a();",
+			"}",
+		}, dir .. "/x.ts")
+		vim.cmd.edit(dir .. "/x.ts")
+		vim.bo.filetype = "typescript"
+		local id = vim.lsp.start({
+			name = "ts_ls",
+			cmd = { bin, "--stdio" },
+			root_dir = dir,
+			filetypes = { "typescript" },
+		})
+		vim.wait(20000, function()
+			local c = vim.lsp.get_client_by_id(id)
+			return c and c.initialized
+		end)
+
+		vim.api.nvim_win_set_cursor(0, { 10, 4 })
+		notes = {}
+		local v
+		-- the server may still be reading the project: ask until it answers
+		vim.wait(30000, function()
+			if not v then
+				wayfinder.run("flow", {
+					layout = "float",
+					on_open = function(x)
+						v = x
+					end,
+				})
+				vim.wait(3000, function()
+					return v ~= nil
+				end)
+			end
+
+			return v ~= nil
+		end, 500)
+
+		check(v ~= nil, "ts flow: the view opens: " .. table.concat(notes, " | "))
+		if v then
+			local buf = v.bufnr
+			local function text()
+				return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+			end
+
+			check(text():find("c", 1, true), "ts flow: from c")
+			check(line_of(buf, " b") and line_of(buf, " a"), "ts flow: what c calls: " .. text())
+			-- b opens into a
+			vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, " b"), 0 })
+			vim.api.nvim_feedkeys("l", "x", false)
+			vim.wait(10000, function()
+				local n = 0
+				for _, l in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+					if l:find(" a", 1, true) then
+						n = n + 1
+					end
+				end
+
+				return n >= 2
+			end)
+
+			local n = 0
+			for _, l in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+				if l:find(" a", 1, true) then
+					n = n + 1
+				end
+			end
+
+			check(n >= 2, "ts flow: b opens into a: " .. text())
+			-- gr: who calls a
+			vim.api.nvim_win_set_cursor(v.winid(), { line_of(buf, " a"), 0 })
+			vim.api.nvim_feedkeys("gr", "x", false)
+			vim.wait(10000, function()
+				return line_of(buf, "callers") ~= nil
+			end)
+			check(line_of(buf, "callers") ~= nil, "ts flow: gr lists the callers: " .. text())
+			check(
+				not table.concat(notes, " "):find("wayfinder-go", 1, true),
+				"ts flow: no wayfinder-go: " .. table.concat(notes, " | ")
+			)
+			v.close()
+		end
+
+		-- flow callers: who calls the function, at once
+		vim.api.nvim_win_set_cursor(0, { 2, 4 })
+		v = nil
+		wayfinder.run("flow", {
+			layout = "float",
+			target = "callers",
+			on_open = function(x)
+				v = x
+			end,
+		})
+		vim.wait(10000, function()
+			return v ~= nil and line_of(v.bufnr, "callers") ~= nil
+		end)
+		check(
+			v and line_of(v.bufnr, "callers (2)") ~= nil,
+			"ts flow callers: b and c call a: "
+				.. (v and table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n") or "no view")
+				.. " | "
+				.. table.concat(notes, " | ")
+		)
+		if v then
+			v.close()
+		end
+
+		vim.lsp.get_client_by_id(id):stop(true)
+	end
+end
+
 -- peek and hover are not Go's: with another language's server they work
 -- the same, without the Go facts (LUA_LS: lua-language-server, where it is)
 do

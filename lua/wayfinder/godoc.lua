@@ -27,6 +27,10 @@ end
 --- Directives such as //go:generate are not part of it, as in go/doc.
 ---@return string[]
 function M.doc(file, lnum)
+	if not require("wayfinder.lang").of(file).analyzed then
+		return {}
+	end
+
 	local ls = lines(file)
 	local out = {}
 	for i = lnum - 1, 1, -1 do

@@ -56,6 +56,9 @@ function M.facts(locs, root, cb)
 	require("wayfinder.cli").facts(require("wayfinder").config.bin, locs, root, cb)
 end
 
+-- wayfinder-go reads its functions: signatures, objects, doc comments
+M.analyzed = true
+
 -- gopls has the call hierarchy the viewer opens functions with
 M.callable = true
 

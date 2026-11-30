@@ -35,7 +35,9 @@ Required:
 
 Optional, each adding something:
 - gopls running for the module: call trees, callers, implementations,
-  |:Wayfinder| flow
+  |:Wayfinder| flow for Go
+- any other language server: peek, hover and refs; flow where it has a
+  call hierarchy (|wayfinder-languages|)
 - telescope.nvim: |wayfinder-search| and the package picker with a preview
 - which-key.nvim: lists the keys of each window, with what they do
 - the Go treesitter grammar: objects and signatures in Go's colours
@@ -112,7 +114,10 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     pkg         a package: the current file's, or [package], an import
                 path, a path inside the module or a directory
     pkgs        pick a package by name, path or doc, then open it
-    flow        the function under the cursor: its calls; `gr` its callers
+    flow        the function under the cursor: its calls; `gr` its callers.
+                Any language whose server has a call hierarchy (gopls,
+                typescript-language-server, …); `flow callers` lists the
+                callers at once
     objects     toggle the objects sidebar: what the function under the
                 cursor works with, in a window on the right
 

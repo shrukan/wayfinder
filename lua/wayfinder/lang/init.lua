@@ -12,6 +12,8 @@
 --   facts(locs, root, cb)         what is known of the declarations at
 --                                 locs: cb(facts), facts[i] a list of
 --                                 badges for locs[i]
+--   analyzed                      whether wayfinder-go reads its functions
+--                                 (signatures, objects, doc comments)
 --   callable                      whether a function found by enclosing
 --                                 opens into its calls and callers in the
 --                                 viewer (its server's call hierarchy)
@@ -38,6 +40,7 @@ local defaults = {
 			cb({})
 		end)
 	end,
+	analyzed = false,
 	callable = false,
 }
 

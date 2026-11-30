@@ -21,7 +21,8 @@ Optional, each adding something:
 
 | Plugin or tool | Adds |
 |---|---|
-| gopls, running for the module | calls, callers, implementations, `:Wayfinder flow` |
+| gopls, running for the module | calls, callers, implementations, `:Wayfinder flow` for Go |
+| any other language server | peek, hover and refs; flow where it has a call hierarchy |
 | telescope.nvim | search and the package picker with a preview |
 | the Go treesitter grammar | objects and signatures in your colorscheme's Go colours |
 | which-key.nvim | the keys of each window, with what they do |
@@ -108,7 +109,7 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 | `:Wayfinder pkg [package]` | a package, by default the current file's |
 | `:Wayfinder pkgs` | a picker to find a package by name, path or doc |
 | `:Wayfinder cmds` | the command tree |
-| `:Wayfinder flow` | the function under the cursor: what it calls, and with `gr` who calls it |
+| `:Wayfinder flow [callers]` | the function under the cursor: what it calls, and with `gr` (or `callers`, at once) who calls it; any language whose server has a call hierarchy |
 | `:Wayfinder objects` | toggles the objects sidebar beside the code |
 | `:Wayfinder peek [type]` | the definition under the cursor (or its type's) in a float, from any language server |
 | `:Wayfinder refs [part]` | where the symbol is defined, used and implemented, as a tree, from any language server |

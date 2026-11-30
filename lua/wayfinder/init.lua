@@ -182,51 +182,85 @@ local function show(doc, title, root, run, opts)
 	return viewer
 end
 
--- :Wayfinder flow: what the function under the cursor calls and, with gr,
--- who calls it, from gopls
-local function flow(root, module, opts)
+-- :Wayfinder flow [callers]: what the function under the cursor calls
+-- and, with gr (or callers, at once), who calls it, from the language
+-- server's call hierarchy (gopls for Go)
+local function flow(opts)
 	local buf = vim.api.nvim_get_current_buf()
-	if vim.bo[buf].filetype ~= "go" then
-		return notify("flow starts at the function under the cursor in a Go file", vim.log.levels.WARN)
-	end
-
-	if not require("wayfinder.calls").client(root) then
-		return notify("flow needs gopls running for this module", vim.log.levels.WARN)
-	end
-
-	local cursor = vim.api.nvim_win_get_cursor(0)
-	local line, name = require("wayfinder.sidebar").enclosing(buf, cursor[1] - 1, cursor[2])
-	if not line or not name then
-		return notify("the cursor is not in a function", vim.log.levels.WARN)
-	end
-
-	local text = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
-	local col = (text:find(name, 1, true) or 1)
 	local file = vim.api.nvim_buf_get_name(buf)
-	local doc = {
-		view = "flow",
-		module = module,
-		roots = { { label = name, kind = "func", loc = { file = file, line = line, col = col } } },
-	}
-	local user_open = opts.on_open
-	opts = vim.tbl_extend("force", opts, {
-		on_open = function(v)
-			-- its calls right away: that is what flow is asked for
-			local first = v.tree:get_nodes()[1]
-			if first then
-				v.load(first, function()
-					if user_open then
-						vim.schedule(function()
-							user_open(v)
-						end)
-					end
-				end)
-			elseif user_open then
-				user_open(v)
-			end
-		end,
-	})
-	show(doc, "flow " .. name, root, { view = "flow", expand = 0 }, opts)
+	local lang = require("wayfinder.lang").of(file)
+	-- the project: the language's (Go: the module), else the repository,
+	-- else where the server works
+	local root = lang.root(file) or vim.fs.root(buf, ".git")
+	local client = require("wayfinder.calls").client(root or vim.fs.dirname(file), file)
+	if not client then
+		return notify(
+			"flow needs a language server with a call hierarchy for this file (for Go: gopls)",
+			vim.log.levels.WARN
+		)
+	end
+
+	root = root or client.root_dir or vim.fs.dirname(file)
+
+	-- the signatures of Go's functions come from wayfinder-go
+	if lang.analyzed and not check_bin() then
+		return
+	end
+
+	local mod_root, mod_path = module_of()
+	local module = mod_root and mod_path or nil
+	local function open(fn)
+		local doc = {
+			view = "flow",
+			module = module,
+			roots = { { label = fn.name, kind = "func", loc = { file = fn.file, line = fn.line, col = fn.col } } },
+		}
+		local user_open = opts.on_open
+		local o = vim.tbl_extend("force", opts, {
+			on_open = function(v)
+				-- its calls right away: that is what flow is asked for; with
+				-- callers, who calls it as well
+				local first = v.tree:get_nodes()[1]
+				if first then
+					v.load(first, function()
+						if opts.target == "callers" then
+							v.callers()
+						end
+
+						if user_open then
+							vim.schedule(function()
+								user_open(v)
+							end)
+						end
+					end)
+				elseif user_open then
+					user_open(v)
+				end
+			end,
+		})
+		show(doc, "flow " .. fn.name, root, { view = "flow", expand = 0 }, o)
+	end
+
+	-- the function the cursor is in: Go's from its layout, without asking
+	-- gopls; the rest from the server's document symbols
+	if lang.name == "go" then
+		local cursor = vim.api.nvim_win_get_cursor(0)
+		local line, name = require("wayfinder.sidebar").enclosing(buf, cursor[1] - 1, cursor[2])
+		if not line or not name then
+			return notify("the cursor is not in a function", vim.log.levels.WARN)
+		end
+
+		local text = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
+		return open({ name = name, file = file, line = line, col = text:find(name, 1, true) or 1 })
+	end
+
+	require("wayfinder.lsp").enclosing_function(buf, 0, function(fn, err)
+		if not fn then
+			return notify(err, vim.log.levels.WARN)
+		end
+
+		open(fn)
+	end)
 end
 
 -- :Wayfinder refs: where the symbol under the cursor is defined, used and
@@ -287,6 +321,11 @@ function M.run(view, opts)
 		return M.hover(opts)
 	end
 
+	-- any language with a call hierarchy; only Go's needs the binary
+	if view == "flow" then
+		return flow(opts)
+	end
+
 	if view == "refs" then
 		require("wayfinder.tree") -- its highlight groups
 		return refs(opts)
@@ -307,10 +346,6 @@ function M.run(view, opts)
 	local root, module = module_of()
 	if not root then
 		return notify(module, vim.log.levels.WARN)
-	end
-
-	if view == "flow" then
-		return flow(root, module, opts)
 	end
 
 	local args = { view }

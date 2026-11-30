@@ -41,9 +41,9 @@ function M.check()
 
 	health.start("wayfinder: optional")
 	if vim.fn.executable("gopls") == 1 then
-		health.ok("gopls: calls, callers, implementations and flow (it must be running for the module)")
+		health.ok("gopls: Go's calls, callers, implementations and flow (it must be running for the module)")
 	else
-		health.warn("gopls not found: no call tree, callers, implementations or flow")
+		health.warn("gopls not found: no call tree, callers, implementations or flow for Go")
 	end
 
 	if pcall(require, "telescope.pickers") then

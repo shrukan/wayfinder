@@ -1,5 +1,5 @@
--- What a function calls, from gopls's call hierarchy, as tree items the
--- viewer adds on demand. Only calls into the module are listed one by one;
+-- What a function calls, from the language server's call hierarchy (gopls
+-- for Go), as tree items the viewer adds on demand. Only calls into the module are listed one by one;
 -- the rest are counted. An interface method has no body to call from, so
 -- its children are its implementations instead.
 local M = {}
@@ -8,18 +8,40 @@ local function notify_err(msg)
 	vim.notify("wayfinder: " .. msg, vim.log.levels.WARN)
 end
 
--- the gopls client for the module at root, or nil
-function M.client(root)
-	local clients = vim.lsp.get_clients({ name = "gopls" })
-	for _, c in ipairs(clients) do
+--- The language server with a call hierarchy for file (its filetype) in
+--- the project at root, or nil: gopls for Go, whichever answers for the
+--- rest.
+function M.client(root, file)
+	local ft = file and vim.filetype.match({ filename = file }) or nil
+	local fitting = {}
+	for _, c in ipairs(vim.lsp.get_clients({ method = "textDocument/prepareCallHierarchy" })) do
+		local fts = c.config and c.config.filetypes
+		if not ft or not fts or vim.tbl_contains(fts, ft) then
+			fitting[#fitting + 1] = c
+		end
+	end
+
+	for _, c in ipairs(fitting) do
 		local dir = c.root_dir or (c.config and c.config.root_dir)
 		if dir and (vim.startswith(root, dir) or vim.startswith(dir, root)) then
 			return c
 		end
 	end
 
-	return clients[1]
+	return fitting[1]
 end
+
+-- the file an entry is about, for its server
+local function file_of(item)
+	if item.hierarchy then
+		return vim.uri_to_fname(item.hierarchy.uri)
+	end
+
+	return item.loc and item.loc.file or nil
+end
+
+local no_client =
+	"no language server with a call hierarchy for this file (for Go: open a file of the module, so gopls runs)"
 
 local function request(client, method, params, cb)
 	local buf = next(client.attached_buffers or {}) or 0
@@ -27,7 +49,7 @@ local function request(client, method, params, cb)
 		cb(err, result)
 	end, buf)
 	if not ok then
-		cb({ message = "gopls refused " .. method })
+		cb({ message = client.name .. " refused " .. method })
 	end
 end
 
@@ -81,8 +103,9 @@ end
 local function call_item(target, ctx, cache, extra)
 	local loc = loc_of(target)
 	local decl = line_text(loc.file, loc.line, cache)
+	local go = loc.file:match("%.go$") ~= nil
 	local item = {
-		label = label(target.name, decl),
+		label = go and label(target.name, decl) or target.name,
 		kind = "call",
 		detail = short_detail(target.detail, ctx.module),
 		loc = loc,
@@ -90,9 +113,9 @@ local function call_item(target, ctx, cache, extra)
 		badges = {},
 		lazy = true,
 	}
-	-- an interface method is declared without func: its children will be
+	-- a Go interface method is declared without func: its children will be
 	-- its implementations
-	if not decl:match("^%s*func") then
+	if go and not decl:match("^%s*func") then
 		item.badges[#item.badges + 1] = "interface"
 		item.interface = true
 	end
@@ -213,7 +236,11 @@ local function outgoing(client, hierarchy, ctx, cb)
 
 		if outside > 0 then
 			out[#out + 1] = {
-				label = ("%d call%s outside the module"):format(outside, outside == 1 and "" or "s"),
+				label = ("%d call%s outside the %s"):format(
+					outside,
+					outside == 1 and "" or "s",
+					ctx.module and "module" or "project"
+				),
 				kind = "outside",
 			}
 		end
@@ -227,9 +254,9 @@ end
 ---@param item table a tree item with loc, and hierarchy once gopls named it
 ---@param ctx { root: string, module?: string }
 function M.children(item, ctx, cb)
-	local client = M.client(ctx.root)
+	local client = M.client(ctx.root, file_of(item))
 	if not client then
-		return cb(nil, "gopls is not running for this module; open one of its Go files first")
+		return cb(nil, no_client)
 	end
 
 	if item.interface then
@@ -283,7 +310,7 @@ local function hierarchy_of(client, item, cb)
 		end
 
 		if not (items and items[1]) then
-			return cb(nil, "gopls knows no function here")
+			return cb(nil, client.name .. " knows no function here")
 		end
 
 		item.hierarchy = items[1]
@@ -296,9 +323,9 @@ end
 ---@param item table a tree item of a function, with loc
 ---@param ctx { root: string, module?: string }
 function M.callers(item, ctx, cb)
-	local client = M.client(ctx.root)
+	local client = M.client(ctx.root, file_of(item))
 	if not client then
-		return cb(nil, "gopls is not running for this module; open one of its Go files first")
+		return cb(nil, no_client)
 	end
 
 	hierarchy_of(client, item, function(h, err)

@@ -151,7 +151,8 @@ local help = {
 			"on a leaf, go into the code",
 			"(a handler opens into what it calls,",
 			"an interface method into its",
-			"implementations, from gopls)",
+			"implementations, from the language",
+			"server)",
 		},
 		{ "jump", "go into the code of any entry" },
 		{ "focus_code", "go into the code (back from there:", "q or <C-h>)" },
@@ -171,7 +172,7 @@ local help = {
 		{ "collapse_all", "collapse all" },
 		{ "package", "the package of the entry, in its view" },
 		{ "back", "back to the view before" },
-		{ "callers", "who calls the function (gopls)" },
+		{ "callers", "who calls the function (language server)" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -221,7 +222,7 @@ local help = {
 		{ "collapse_all", "collapse all" },
 		{ "package", "the package of the entry, in its view" },
 		{ "back", "back to the view before" },
-		{ "callers", "who calls the function (gopls)" },
+		{ "callers", "who calls the function (language server)" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -1270,7 +1271,12 @@ function M.open(doc, opts)
 		-- the function an entry stands for: itself, or a command's handler
 		local function func_of(node)
 			local item = node.item
+			-- the objects come from wayfinder-go: only for what it reads
 			if is_func(item) and item.loc and not item.interface then
+				if not require("wayfinder.lang").of(item.loc.file).analyzed then
+					return nil
+				end
+
 				return item.loc, item.label
 			end
 

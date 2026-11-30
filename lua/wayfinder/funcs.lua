@@ -13,9 +13,15 @@ function M.reset()
 	cache = {}
 end
 
---- What is known about the function declared at loc, or nil.
+-- whether wayfinder-go reads the language of file
+local function analyzed(file)
+	return require("wayfinder.lang").of(file).analyzed
+end
+
+--- What is known about the function declared at loc, or nil (always, for
+--- a language wayfinder-go does not read).
 function M.get(loc)
-	return loc and cache[key(loc)] or nil
+	return loc and analyzed(loc.file) and cache[key(loc)] or nil
 end
 
 --- Fetches the functions at locs not known yet, in one call of the CLI,
@@ -26,7 +32,7 @@ function M.fetch(locs, ctx, cb)
 	local args, asked = {}, {}
 	for _, loc in ipairs(locs) do
 		local k = key(loc)
-		if cache[k] == nil and not asked[k] then
+		if cache[k] == nil and not asked[k] and analyzed(loc.file) then
 			asked[k] = true
 			args[#args + 1] = k
 		end

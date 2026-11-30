@@ -49,6 +49,10 @@ end, {
 			return fs.peeks
 		end
 
+		if view == "flow" then
+			return vim.list_extend({ "callers" }, fs.layouts)
+		end
+
 		if view == "refs" then
 			return vim.list_extend(vim.deepcopy(require("wayfinder.refs").parts), fs.layouts)
 		end
