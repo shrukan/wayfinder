@@ -111,6 +111,7 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 | `:Wayfinder flow` | the function under the cursor: what it calls, and with `gr` who calls it |
 | `:Wayfinder objects` | toggles the objects sidebar beside the code |
 | `:Wayfinder peek [type]` | the definition under the cursor (or its type's) in a float, from any language server |
+| `:Wayfinder refs [part]` | where the symbol is defined, used and implemented, as a tree, from any language server |
 | `:Wayfinder hover` | what the language server says about the symbol, laid out, with wayfinder's facts for Go |
 
 They are all one tree with the same keys: everything opens in place, read
@@ -157,6 +158,20 @@ window (`<C-o>` returns), `<C-v>` `<C-x>` `<C-t>` in a split or tab. It
 works with any language server, not only gopls. The title shows the way
 back and where the definition is, and the float is as high as the
 definition.
+
+**The references** (`:Wayfinder refs`) of the symbol under the cursor:
+its definition, references and implementations, in the viewer, so the
+code follows the cursor. Any language gets its files and their lines.
+For Go the uses gather by package, each under the function it is in: the
+line shows the use, the badges what wayfinder knows of the function
+(`complex 23`, `effects: exec`), and it opens into what it calls, with
+`gr` into who calls it. `:Wayfinder refs implementations` shows one part
+alone.
+
+**Other languages.** Peek, hover and refs need only a language server.
+What wayfinder adds beyond it comes per language from
+`lua/wayfinder/lang/` (Go today): a language with a file there gets its
+grouping, the function a line is in, its tests and its facts.
 
 **The hover** (`:Wayfinder hover`) is the language server's hover, laid
 out: the declaration first as highlighted code (no ```` ``` ```` fences),

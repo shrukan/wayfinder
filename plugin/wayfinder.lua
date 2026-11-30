@@ -44,7 +44,16 @@ end, {
 			return fs.views
 		end
 
-		return vim.split(vim.trim(line), "%s+")[2] == "peek" and fs.peeks or fs.layouts
+		local view = vim.split(vim.trim(line), "%s+")[2]
+		if view == "peek" then
+			return fs.peeks
+		end
+
+		if view == "refs" then
+			return vim.list_extend(vim.deepcopy(require("wayfinder.refs").parts), fs.layouts)
+		end
+
+		return fs.layouts
 	end,
-	desc = "Open a wayfinder view of the current Go module: :Wayfinder [cmds|pkg] [current|split|float] [package], or :Wayfinder peek [type]",
+	desc = "Open a wayfinder view of the current Go module: :Wayfinder [cmds|pkg] [current|split|float] [package], :Wayfinder peek [type], :Wayfinder refs [part]",
 })

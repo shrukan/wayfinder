@@ -54,6 +54,69 @@ function M.run(bin, args, root, cb)
 	)
 end
 
+--- The badges of a package view's entries at loc (file and line of a
+--- declaration's name), each once: what wayfinder knows of it.
+function M.badges_at(doc, loc)
+	local out, seen = {}, {}
+	local function walk(nodes)
+		for _, n in ipairs(nodes or {}) do
+			if n.kind ~= "package" and n.loc and n.loc.file == loc.file and n.loc.line == loc.line then
+				for _, b in ipairs(n.badges or {}) do
+					if not seen[b] then
+						seen[b] = true
+						out[#out + 1] = b
+					end
+				end
+			end
+
+			walk(n.children)
+		end
+	end
+
+	walk(doc.roots)
+	return out
+end
+
+--- What wayfinder knows of the Go declarations at locs, from the views of
+--- their packages (each read once, and kept for the session): cb(facts),
+--- facts[i] the badges of locs[i], or nil where its package could not be
+--- read. Only declarations inside the module at root.
+---@param locs table[] {file, line}
+function M.facts(bin, locs, root, cb)
+	local by_dir, dirs = {}, {}
+	for i, loc in ipairs(locs) do
+		if root and vim.startswith(loc.file, root .. "/") then
+			local dir = vim.fs.dirname(loc.file)
+			if not by_dir[dir] then
+				by_dir[dir] = {}
+				dirs[#dirs + 1] = dir
+			end
+
+			table.insert(by_dir[dir], i)
+		end
+	end
+
+	local facts, pending = {}, #dirs
+	if pending == 0 or vim.fn.executable(bin) ~= 1 then
+		return vim.schedule(function()
+			cb(facts)
+		end)
+	end
+
+	for _, dir in ipairs(dirs) do
+		M.run(bin, { "pkg", dir }, root, function(doc)
+			for _, i in ipairs(by_dir[dir]) do
+				facts[i] = doc and M.badges_at(doc, locs[i]) or nil
+			end
+
+			pending = pending - 1
+			if pending == 0 then
+				cb(facts)
+			end
+		end)
+	end
+end
+
 --- The entries a document fills an entry with: a package's groups when it
 --- describes one package, else its roots.
 function M.children(doc)

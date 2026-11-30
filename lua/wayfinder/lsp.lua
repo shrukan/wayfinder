@@ -4,13 +4,14 @@ local M = {}
 
 --- The answers of every server attached to buf that has method, at the
 --- cursor of win: cb({client, result}…), or cb(nil, why) without a server.
-function M.request(buf, win, method, cb)
+--- extra is added to the parameters ({context = …} for references).
+function M.request(buf, win, method, cb, extra)
 	if #vim.lsp.get_clients({ bufnr = buf, method = method }) == 0 then
 		return cb(nil, ("no language server here answers %s"):format(method))
 	end
 
 	vim.lsp.buf_request_all(buf, method, function(client)
-		return vim.lsp.util.make_position_params(win, client.offset_encoding)
+		return vim.tbl_extend("force", vim.lsp.util.make_position_params(win, client.offset_encoding), extra or {})
 	end, function(results)
 		local ids = vim.tbl_keys(results)
 		table.sort(ids)
@@ -28,7 +29,7 @@ end
 
 --- The places a definition-like method names, each place once, as
 --- {file, line, col} (1-based, col in bytes).
-function M.locations(buf, win, method, cb)
+function M.locations(buf, win, method, cb, extra)
 	M.request(buf, win, method, function(answers, err)
 		if not answers then
 			return cb(nil, err)
@@ -51,7 +52,7 @@ function M.locations(buf, win, method, cb)
 		end
 
 		cb(items)
-	end)
+	end, extra)
 end
 
 --- file as the reader knows it: from the root of its module or repository,

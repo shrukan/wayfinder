@@ -1583,6 +1583,25 @@ if vim.fn.executable("gopls") == 1 then
 		check(vim.api.nvim_get_current_win() == source, "hover: back in the code")
 	end
 
+	-- q closes it from the code too, and is the code's own q again after
+	win = nil
+	wayfinder.hover({
+		on_open = function(w)
+			win = w
+		end,
+	})
+	vim.wait(20000, function()
+		return win ~= nil
+	end)
+
+	if win then
+		check(vim.api.nvim_get_current_win() == source, "hover q: shown beside the code")
+		vim.api.nvim_feedkeys("q", "x", false)
+		check(hover.win() == nil, "hover q: q in the code closes it")
+		check(vim.fn.maparg("q", "n", false, true).buffer ~= 1, "hover q: the code's q is its own again")
+		check(vim.fn.reg_recording() == "", "hover q: no macro started")
+	end
+
 	-- moving the cursor closes it
 	win = nil
 	wayfinder.hover({
@@ -1598,6 +1617,88 @@ if vim.fn.executable("gopls") == 1 then
 		vim.api.nvim_win_set_cursor(0, { call + 1, 0 })
 		vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
 		check(hover.win() == nil, "hover: moving on closes it")
+	end
+
+	vim.lsp.get_client_by_id(id):stop(true)
+end
+
+-- refs: where a symbol is defined, used and implemented, as a tree; for
+-- Go each line says which function it is in
+if vim.fn.executable("gopls") == 1 then
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/flowapp/main.go")
+	vim.bo.filetype = "go"
+	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+	local id = vim.lsp.start({ name = "gopls", cmd = { "gopls" }, root_dir = mod })
+	vim.wait(15000, function()
+		local c = vim.lsp.get_client_by_id(id)
+		return c and c.initialized
+	end)
+
+	local buf = vim.api.nvim_get_current_buf()
+	local iface = line_of(buf, "type Store interface")
+	local text = vim.api.nvim_buf_get_lines(buf, iface - 1, iface, false)[1]
+	vim.api.nvim_win_set_cursor(0, { iface, text:find("Store", 1, true) - 1 })
+	local v
+	wayfinder.run("refs", {
+		layout = "float",
+		on_open = function(x)
+			v = x
+		end,
+	})
+	vim.wait(20000, function()
+		return v ~= nil
+	end)
+
+	check(v ~= nil, "refs: the view opens")
+	if v then
+		local lines = table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
+		check(lines:find("definition (1)", 1, true), "refs: the definition: " .. lines)
+		check(lines:find("references (", 1, true), "refs: the references")
+		check(lines:find("implementations (2)", 1, true), "refs: memStore and diskStore")
+		check(lines:find("flowapp (", 1, true), "refs: by package, from the module")
+		check(lines:find("pick", 1, true) and lines:find("save", 1, true), "refs: the function of each use")
+		-- what wayfinder knows of a caller: pick touches the file system
+		local pick_line
+		for i, l in ipairs(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false)) do
+			if l:find("pick", 1, true) and l:find("[effects: fs]", 1, true) then
+				pick_line = i
+			end
+		end
+
+		check(pick_line ~= nil, "refs: a caller's facts: " .. lines)
+		-- a caller opens into what it calls: save calls Put
+		local save = line_of(v.bufnr, "save")
+		if save then
+			vim.api.nvim_win_set_cursor(v.winid(), { save, 0 })
+			vim.api.nvim_feedkeys("l", "x", false)
+			vim.wait(20000, function()
+				return line_of(v.bufnr, "Put") ~= nil
+			end)
+			check(line_of(v.bufnr, "Put") ~= nil, "refs: a caller opens into its calls")
+		end
+
+		v.close()
+	end
+
+	-- one part alone: the implementations
+	v = nil
+	wayfinder.run("refs", {
+		layout = "float",
+		target = "implementations",
+		on_open = function(x)
+			v = x
+		end,
+	})
+	vim.wait(20000, function()
+		return v ~= nil
+	end)
+
+	if v then
+		local lines = table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
+		check(lines:find("implementations (2)", 1, true), "refs impl: the implementations")
+		check(not lines:find("references", 1, true), "refs impl: alone: " .. lines)
+		v.close()
 	end
 
 	vim.lsp.get_client_by_id(id):stop(true)
@@ -1677,6 +1778,28 @@ do
 			check(not all:find("```", 1, true), "lua hover: no fences: " .. all)
 			check(not all:find("effects", 1, true), "lua hover: no Go facts")
 			require("wayfinder.hover").close()
+		end
+
+		-- refs: lines by number, as they are
+		vim.api.nvim_win_set_cursor(0, { 3, 15 })
+		local v
+		wayfinder.run("refs", {
+			layout = "float",
+			on_open = function(x)
+				v = x
+			end,
+		})
+		vim.wait(20000, function()
+			return v ~= nil
+		end)
+
+		check(v ~= nil, "lua refs: the view opens")
+		if v then
+			local lines = table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
+			check(lines:find("references (1)", 1, true), "lua refs: the one call: " .. lines)
+			check(lines:find("line 7", 1, true) and lines:find('return greet("x")', 1, true), "lua refs: by line")
+			check(lines:find("greet.lua (1)", 1, true), "lua refs: by file")
+			v.close()
 		end
 
 		vim.lsp.get_client_by_id(id):stop(true)

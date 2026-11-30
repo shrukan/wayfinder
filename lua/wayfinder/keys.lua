@@ -60,7 +60,8 @@ M.defaults = {
 		next = "<C-n>", -- where there are several definitions
 		prev = "<C-p>",
 	},
-	-- the hover, once you are in it (the hover again goes into it)
+	-- the hover: close works from the code too while it is shown; the rest
+	-- once you are in it (the hover again goes into it)
 	hover = {
 		close = "q",
 		link = "gx", -- the link under the cursor, else the doc's (pkg.go.dev)

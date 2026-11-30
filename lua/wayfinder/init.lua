@@ -50,8 +50,8 @@ M.config = {
 }
 
 -- views whose JSON is a wayfinder tree document, the objects sidebar, and
--- the peek and the hover, which need a language server
-M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects", "peek", "hover" }
+-- the peek, the hover and the references, which need a language server
+M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects", "peek", "hover", "refs" }
 M.peeks = { "definition", "type" }
 M.layouts = { "float", "current", "split" }
 
@@ -229,6 +229,36 @@ local function flow(root, module, opts)
 	show(doc, "flow " .. name, root, { view = "flow", expand = 0 }, opts)
 end
 
+-- :Wayfinder refs: where the symbol under the cursor is defined, used and
+-- implemented, from any language server, in the viewer
+local function refs(opts)
+	local part = opts.target
+	if part and part ~= "" and not vim.tbl_contains(require("wayfinder.refs").parts, part) then
+		return notify(
+			("unknown part %q (have: %s)"):format(part, table.concat(require("wayfinder.refs").parts, ", ")),
+			vim.log.levels.ERROR
+		)
+	end
+
+	local name = vim.fn.expand("<cword>")
+	local file = vim.api.nvim_buf_get_name(0)
+	local root = require("wayfinder.lang").of(file).root(file) or vim.uv.cwd()
+	local _, module = module_of()
+	require("wayfinder.refs").collect(function(doc, total)
+		if not doc then
+			return notify(total, vim.log.levels.WARN)
+		end
+
+		if total == 0 then
+			return notify(("no %s of %s found"):format(part or "references", name))
+		end
+
+		-- groups and files open, unless there are too many lines to read
+		doc.module = module
+		show(doc, "refs " .. name, root, { view = "refs", expand = total <= 100 and 2 or 1 }, opts)
+	end, part ~= "" and part or nil)
+end
+
 --- Runs a view for the module of the current buffer and opens its tree.
 ---@param view? string one of M.views; "module" (everything) by default
 ---@param opts? { layout?: string, target?: string, on_open?: fun(viewer: table) }
@@ -255,6 +285,11 @@ function M.run(view, opts)
 
 	if view == "hover" then
 		return M.hover(opts)
+	end
+
+	if view == "refs" then
+		require("wayfinder.tree") -- its highlight groups
+		return refs(opts)
 	end
 
 	if not check_bin() then

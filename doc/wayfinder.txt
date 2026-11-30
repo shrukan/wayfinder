@@ -128,6 +128,24 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     float is as high as the definition, where a treesitter grammar says
     where it ends. From Lua: `require("wayfinder").peek()`, `.peek("type")`.
 
+                                                             *wayfinder-refs*
+:Wayfinder refs [part]
+    Where the symbol under the cursor is defined, used and implemented,
+    from any language server, as a tree in the viewer; the code follows
+    the cursor. part is one of definition, references, implementations:
+    that group alone. Any language: the files, then the lines in each.
+    Go: the uses by package, each under the function it is in, which
+    shows the use, carries what wayfinder knows of it (complex n,
+    effects, …), opens into what it calls and lists its callers with
+    `gr`; tests last; the definition with its facts.
+
+                                                         *wayfinder-languages*
+Peek, hover and refs need only a language server. What wayfinder knows
+beyond the server comes per language from `lua/wayfinder/lang/`: Go's
+packages, the function a line is in, tests, and the facts from
+`wayfinder-go`. A language without a file there gets the plain views; one
+with a file gets what its hooks give (see `lang/init.lua`).
+
                                                             *wayfinder-hover*
 :Wayfinder hover
     What the language server says about the symbol under the cursor, laid
@@ -190,8 +208,8 @@ In the peek (|wayfinder-peek|):
     <C-t>         open it in a tab
     <C-n>  <C-p>  next / previous definition, where there are several
 
-In the hover (|wayfinder-hover|), once you are in it:
-    q             close
+In the hover (|wayfinder-hover|):
+    q             close, from the code too while it is shown
     gx            open the link under the cursor, else the doc's
 
 ==============================================================================

@@ -450,7 +450,9 @@ local function render_line(node, compact, bare, quiet)
 		line:append(" · " .. item.pkg, "WayfinderWhere")
 	end
 
-	if item.sig and not compact then
+	-- a function listed for where it uses something (refs) shows that use,
+	-- not its signature
+	if item.sig and not compact and not item.use then
 		-- the types it takes and returns, to scan a list of calls by, in the
 		-- colours they have in the code
 		if node.sig_text ~= item.sig then
@@ -470,6 +472,17 @@ local function render_line(node, compact, bare, quiet)
 
 	if compact then
 		-- name and badges only
+	elseif item.use and item.detail then
+		if item.plain then
+			line:append("  " .. item.detail, "WayfinderDetail")
+		else
+			if not node.detail_segs then
+				node.detail_segs = go_segments("func _() { ", item.detail, " }", "WayfinderDetail")
+			end
+
+			line:append("  ")
+			append_segments(line, node.detail_segs)
+		end
 	elseif is_func(item) then
 		-- for a function: its godoc's first sentence; the package path only
 		-- until the signature, which says more, has arrived
@@ -481,6 +494,9 @@ local function render_line(node, compact, bare, quiet)
 		if not item.sig and item.detail and item.detail ~= "" then
 			line:append("  · " .. item.detail, "WayfinderWhere")
 		end
+	elseif item.detail and item.kind == "site" and item.plain then
+		-- a line of another language's code: as it is
+		line:append("  " .. item.detail, "WayfinderDetail")
 	elseif item.detail and item.kind == "site" then
 		-- the line of code that uses it, as code
 		if not node.detail_segs then
@@ -1069,10 +1085,11 @@ function M.open(doc, opts)
 		return opts.source_win
 	end
 
-	-- the location of the current entry
+	-- the location of the current entry: where it is used, for a function
+	-- listed for its use of something (refs), else where it is
 	local function current_loc()
 		local node = tree:get_node()
-		local loc = node and node.item.loc
+		local loc = node and (node.item.use or node.item.loc)
 		if not loc then
 			vim.notify("wayfinder: no location for this entry", vim.log.levels.WARN)
 		end
@@ -1398,7 +1415,7 @@ function M.open(doc, opts)
 			end
 
 			if v.mode ~= "objects" and node.item.loc then
-				show(node.item.loc)
+				show(node.item.use or node.item.loc)
 			end
 		end
 

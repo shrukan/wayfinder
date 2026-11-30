@@ -1,9 +1,9 @@
 -- Hover: what the language server says about the symbol under the cursor,
 -- laid out: its declaration first, highlighted as code (no ``` fences), then
--- for Go what wayfinder knows about it (used ×n in m pkgs, complex n,
--- effects), then its doc. A link that ends the doc (pkg.go.dev) moves out
--- of the text onto a key. Any server that answers textDocument/hover will
--- do; the Go facts need wayfinder-go.
+-- what wayfinder knows about it where its language adds that (Go: used ×n
+-- in m pkgs, complex n, effects; see wayfinder.lang), then its doc. A link
+-- that ends the doc (pkg.go.dev) moves out of the text onto a key. Any
+-- server that answers textDocument/hover will do.
 local M = {}
 
 -- the open hover: win, buf, the window and buffer it is about (source,
@@ -302,41 +302,6 @@ function M.layout(md, facts, max_width)
 	return { lines = lines, marks = marks, links = links, more = more, width = width }
 end
 
--- what wayfinder knows of the Go declaration at def: the badges of the
--- entries of its package's view that stand for it. Only for the module the
--- code is in; the package's view is kept for the session
-local function facts(def, root, cb)
-	local bin = require("wayfinder").config.bin
-	if not root or vim.fn.executable(bin) ~= 1 or not vim.startswith(def.file, root .. "/") then
-		return cb(nil)
-	end
-
-	require("wayfinder.cli").run(bin, { "pkg", vim.fs.dirname(def.file) }, root, function(doc)
-		if not doc then
-			return cb(nil)
-		end
-
-		local out, seen = {}, {}
-		local function walk(nodes)
-			for _, n in ipairs(nodes or {}) do
-				if n.kind ~= "package" and n.loc and n.loc.file == def.file and n.loc.line == def.line then
-					for _, b in ipairs(n.badges or {}) do
-						if not seen[b] then
-							seen[b] = true
-							out[#out + 1] = b
-						end
-					end
-				end
-
-				walk(n.children)
-			end
-		end
-
-		walk(doc.roots)
-		cb(out)
-	end)
-end
-
 function M.close()
 	local state = h
 	if not state then
@@ -345,6 +310,10 @@ function M.close()
 
 	h = nil
 	pcall(vim.api.nvim_del_augroup_by_id, state.group)
+	for _, key in ipairs(state.source_keys or {}) do
+		pcall(vim.keymap.del, "n", key, { buffer = state.source_buf })
+	end
+
 	if vim.api.nvim_win_is_valid(state.win) then
 		vim.api.nvim_win_close(state.win, true)
 	end
@@ -520,6 +489,22 @@ function M.open(opts)
 		}
 		require("wayfinder.keys").bind(hbuf, "hover", { close = M.close, link = open_link })
 		draw()
+		-- its close key works from the code too, while the hover is shown
+		-- beside it (not only once you are in it); a key the buffer maps
+		-- itself is left alone
+		h.source_keys = {}
+		for _, key in ipairs(require("wayfinder.keys").of("hover", "close")) do
+			if vim.fn.maparg(key, "n", false, true).buffer ~= 1 then
+				vim.keymap.set(
+					"n",
+					key,
+					M.close,
+					{ buffer = buf, nowait = true, silent = true, desc = "close the hover" }
+				)
+				table.insert(h.source_keys, key)
+			end
+		end
+
 		vim.schedule(function()
 			if valid() then
 				close_on_leave()
@@ -528,7 +513,11 @@ function M.open(opts)
 
 		-- where it is declared, for the title; for Go, what wayfinder knows
 		local state = h
-		local root = vim.bo[buf].filetype == "go" and vim.fs.root(buf, "go.mod") or nil
+		-- facts only for what is declared in the project being edited (not,
+		-- say, Go's standard library)
+		local file = vim.api.nvim_buf_get_name(buf)
+		local lang = require("wayfinder.lang").of(file)
+		local root = lang.root(file)
 		lsp.locations(buf, win, "textDocument/definition", function(items)
 			local def = items and items[1]
 			if h ~= state or not valid() then
@@ -544,12 +533,12 @@ function M.open(opts)
 				return opts.on_open and opts.on_open(h.win)
 			end
 
-			facts(def, root, function(fs)
+			require("wayfinder.lang").of(def.file).facts({ def }, root, function(fs)
 				if h ~= state or not valid() then
 					return
 				end
 
-				h.facts = fs
+				h.facts = fs[1]
 				draw()
 				if opts.on_open then
 					opts.on_open(h.win)
