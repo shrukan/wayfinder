@@ -21,7 +21,7 @@ import (
 // print, which the Neovim plugin checks before it reads any of it. Bump
 // protocol with every change the plugin has to know about.
 const (
-	version  = "0.1.0" // x-release-please-version
+	version  = "0.2.0" // x-release-please-version
 	protocol = 2
 )
 
