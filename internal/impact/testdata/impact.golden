@@ -1,0 +1,21 @@
+
+since main at BASE · 1 commit · 2 Go files changed [outside]
+changed (4 functions in 2 packages) [group]
+  . (1) [package]
+    key [func] {modified} @main.go:34
+  store (3) [package]
+    write [func] {modified; effects: fs} @store/store.go:12
+    Count [func] {new} @store/store.go:17
+    old [outside] {deleted}
+reaches (2 functions in 2 packages) [group]
+  . (1) [package]
+    run [func] → key, write @main.go:25
+  store (1) [package]
+    Save [func] → write @store/store.go:7
+commands (1) [group]
+  app run [command] via run → key @main.go:25
+tests (1) [group]
+  TestSave [func] TestSave → Save → write {test} @store/store_test.go:5
+untested (2) [group]
+  key [func] @main.go:34
+  Count [func] @store/store.go:17

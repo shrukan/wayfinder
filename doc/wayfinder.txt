@@ -121,6 +121,17 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     objects     toggle the objects sidebar: what the function under the
                 cursor works with, in a window on the right
 
+                                                           *wayfinder-impact*
+:Wayfinder impact [ref]
+    What the changes of this branch touch: since it left the default
+    branch (origin's HEAD, else main or master), or since [ref], the
+    changes not committed yet included. Groups: changed (functions, new,
+    modified or deleted), reaches (the module's functions that call them,
+    up the static calls), commands (whose handlers reach them, with the
+    way down), tests (that reach them) and untested (changed, no test
+    reaches them). Calls through interfaces and function values are not
+    followed. Read anew each time it opens.
+
                                                              *wayfinder-peek*
 :Wayfinder peek [type]
     The definition of the symbol under the cursor, or with type of its

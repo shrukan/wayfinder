@@ -1934,6 +1934,47 @@ do
 	end
 end
 
+-- impact: what the changes of a branch touch, from a repository of its own
+if vim.fn.executable("git") == 1 then
+	vim.cmd("only")
+	local dir = vim.fn.tempname()
+	vim.fn.system({ "cp", "-r", root .. "/internal/impact/testdata/impactmod", dir })
+	local function git(...)
+		vim.fn.system(
+			vim.list_extend({ "git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com" }, { ... })
+		)
+	end
+
+	git("init", "-q", "-b", "main")
+	git("add", ".")
+	git("commit", "-q", "-m", "start")
+	local store = dir .. "/store/store.go"
+	local src = table.concat(vim.fn.readfile(store), "\n")
+	vim.fn.writefile(vim.split((src:gsub("nil, 0o644", "[]byte(k), 0o644")), "\n"), store)
+	vim.cmd.edit(store)
+	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+	local v
+	wayfinder.run("impact", {
+		layout = "float",
+		on_open = function(x)
+			v = x
+		end,
+	})
+	vim.wait(30000, function()
+		return v ~= nil
+	end)
+
+	check(v ~= nil, "impact: the view opens")
+	if v then
+		local text = table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
+		check(text:find("since main", 1, true), "impact: since where: " .. text)
+		check(text:find("changed (1 function)", 1, true), "impact: write changed: " .. text)
+		check(text:find("app run", 1, true), "impact: the command it reaches")
+		check(text:find("TestSave", 1, true), "impact: the test that reaches it")
+		v.close()
+	end
+end
+
 -- plugin and binary must speak the same protocol: an older binary (without
 -- `version`) and one of another protocol are refused, saying what to do
 do

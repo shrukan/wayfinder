@@ -20,14 +20,16 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 ---@param bin string
 ---@param args string[] the view and its arguments, as ["pkg", "<path>"]
 ---@param root string any directory of the module
-function M.run(bin, args, root, cb)
+---@param fresh? boolean run it even when known: what it reads changes
+--- without a Go file being saved (impact: a commit, another branch)
+function M.run(bin, args, root, cb, fresh)
 	local cmd = { bin, args[1], "-C", root }
 	for i = 2, #args do
 		cmd[#cmd + 1] = args[i]
 	end
 
 	local key = table.concat(cmd, "\0")
-	if cache[key] then
+	if cache[key] and not fresh then
 		local doc = cache[key]
 		return vim.schedule(function()
 			cb(doc)

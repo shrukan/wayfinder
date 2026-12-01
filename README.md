@@ -49,6 +49,7 @@ step, so the name is enough:
     { "<leader>ow", "<cmd>Wayfinder<cr>", desc = "Explore the module" },
     { "<leader>of", "<cmd>Wayfinder flow<cr>", desc = "Flow from this function" },
     { "<leader>oo", "<cmd>Wayfinder objects<cr>", desc = "Objects sidebar" },
+    { "<leader>oi", "<cmd>Wayfinder impact<cr>", desc = "Impact of this branch" },
     { "<leader>cd", "<cmd>Wayfinder peek<cr>", desc = "Peek definition" },
     { "<leader>ce", "<cmd>Wayfinder hover<cr>", desc = "Hover" },
   },
@@ -112,6 +113,7 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 | `:Wayfinder flow [callers]` | the function under the cursor: what it calls, and with `gr` (or `callers`, at once) who calls it; any language whose server has a call hierarchy |
 | `:Wayfinder objects` | toggles the objects sidebar beside the code |
 | `:Wayfinder peek [type]` | the definition under the cursor (or its type's) in a float, from any language server |
+| `:Wayfinder impact [ref]` | what this branch's changes touch: changed functions, who reaches them, the commands and tests that do, what no test reaches |
 | `:Wayfinder refs [part]` | where the symbol is defined, used and implemented, as a tree, from any language server |
 | `:Wayfinder hover` | what the language server says about the symbol, laid out, with wayfinder's facts for Go |
 
@@ -159,6 +161,15 @@ window (`<C-o>` returns), `<C-v>` `<C-x>` `<C-t>` in a split or tab. It
 works with any language server, not only gopls. The title shows the way
 back and where the definition is, and the float is as high as the
 definition.
+
+**The impact** (`:Wayfinder impact`) of this branch: the functions changed
+since it left the default branch (uncommitted changes included), new,
+modified or deleted; the module's functions that reach them through
+static calls; the commands whose handlers do, with the way down
+(`app run via run → Load → ModuleRoot`); the tests that reach them; and
+the changed functions no test reaches. `:Wayfinder impact v0.1.0`
+compares with any ref instead. Calls through interfaces and function
+values are not followed.
 
 **The references** (`:Wayfinder refs`) of the symbol under the cursor:
 its definition, references and implementations, in the viewer, so the

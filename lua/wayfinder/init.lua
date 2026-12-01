@@ -51,7 +51,7 @@ M.config = {
 
 -- views whose JSON is a wayfinder tree document, the objects sidebar, and
 -- the peek, the hover and the references, which need a language server
-M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects", "peek", "hover", "refs" }
+M.views = { "module", "cmds", "pkg", "pkgs", "flow", "objects", "peek", "hover", "refs", "impact" }
 M.peeks = { "definition", "type" }
 M.layouts = { "float", "current", "split" }
 
@@ -94,7 +94,7 @@ end
 
 --- The shape of the CLI's output this plugin reads; wayfinder-go version
 --- must report the same.
-M.protocol = 1
+M.protocol = 2
 
 M.install = "go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest"
 
@@ -361,6 +361,11 @@ function M.run(view, opts)
 		args[2] = target
 		-- one package: its groups are where to start
 		expand = math.max(expand or 0, 1)
+	elseif view == "impact" then
+		-- a ref to compare with, else where the branch left the default one
+		args[2] = target ~= "" and target or nil
+		-- the groups and their packages: the whole picture at once
+		expand = math.max(expand or 0, 2)
 	elseif view == "module" then
 		-- the commands and the top of the package tree
 		expand = math.max(expand or 0, 1)
@@ -410,7 +415,7 @@ function M.run(view, opts)
 		if opts.on_open then
 			opts.on_open(viewer)
 		end
-	end)
+	end, view == "impact")
 end
 
 --- Peeks at the definition of the symbol under the cursor, in a float.

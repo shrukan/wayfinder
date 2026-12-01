@@ -1,0 +1,630 @@
+// Package impact describes what the changes of a branch touch: the
+// functions that changed since the branch left the default branch (the
+// changes not committed yet included), the functions of the module that
+// reach them through static calls, the commands whose handlers reach them,
+// the tests that do, and the changed functions no test reaches.
+//
+// Calls are followed as the type checker sees them: through interfaces and
+// function values they are not.
+package impact
+
+import (
+	"context"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/types/typeutil"
+
+	"github.com/shrukan/wayfinder/internal/cmds"
+	"github.com/shrukan/wayfinder/internal/golist"
+	"github.com/shrukan/wayfinder/internal/pkggraph"
+	"github.com/shrukan/wayfinder/internal/pkgview"
+	"github.com/shrukan/wayfinder/internal/tree"
+)
+
+// maxReached is how many reached functions are listed; beyond, a count.
+const maxReached = 200
+
+// fn is one function declared in the module, by where its name is.
+type fn struct {
+	key    string // file:line of the name
+	name   string // Disk.Get
+	pkg    string // the package's path relative to the module ("." for its root)
+	loc    *tree.Loc
+	method bool
+	test   bool // a test, benchmark, fuzz test or example
+	marks  []string
+	start  int // the lines of the declaration
+	end    int
+}
+
+type graph struct {
+	fns     map[string]*fn
+	callers map[string]map[string]bool // callee → its callers
+}
+
+// Load describes what the changes since ref touch, in the module that
+// contains dir; ref "" is the default branch.
+func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
+	root, err := golist.ModuleRoot(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	pg, err := pkggraph.Load(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+
+	topOut, err := git(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+
+	top := strings.TrimSpace(topOut)
+	changed, s, err := changes(ctx, top, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &tree.Doc{View: "impact", Module: pg.Module, Roots: []*tree.Node{}}
+	inModule := map[string]*change{}
+	for file, c := range changed {
+		if strings.HasPrefix(file, root+string(filepath.Separator)) {
+			inModule[file] = c
+		}
+	}
+
+	head := sinceNode(s, len(inModule))
+	if len(inModule) == 0 {
+		head.Label = fmt.Sprintf("no Go changes in the module since %s (%s)", s.ref, s.base)
+		out.Roots = append(out.Roots, head)
+		return out, nil
+	}
+
+	g, warnings, err := load(ctx, root, pg.Module)
+	if err != nil {
+		return nil, err
+	}
+
+	out.Warnings = warnings
+	out.Roots = append(out.Roots, head)
+	ch, deleted := changedFns(ctx, g, inModule, root, top, s.full)
+	handlers := commandHandlers(ctx, root)
+	out.Roots = append(out.Roots, describe(g, ch, deleted, handlers)...)
+	return out, nil
+}
+
+func sinceNode(s *since, files int) *tree.Node {
+	label := fmt.Sprintf("since %s at %s", s.ref, s.base)
+	if s.commits > 0 {
+		label += fmt.Sprintf(" · %d commit%s", s.commits, plural(s.commits))
+	}
+
+	label += fmt.Sprintf(" · %d Go file%s changed", files, plural(files))
+	return &tree.Node{Label: label, Kind: "outside"}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+
+	return "s"
+}
+
+// load type-checks the module with its tests and records every function
+// and who calls it.
+func load(ctx context.Context, root, module string) (*graph, []string, error) {
+	cfg := &packages.Config{
+		Context: ctx,
+		Dir:     root,
+		Tests:   true,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax |
+			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+	}
+	pkgs, err := packages.Load(cfg, "./...")
+	if err != nil {
+		return nil, nil, fmt.Errorf("load packages: %w", err)
+	}
+
+	g := &graph{fns: map[string]*fn{}, callers: map[string]map[string]bool{}}
+	var warnings []string
+	seenErr := map[string]bool{}
+	for _, p := range pkgs {
+		for _, e := range p.Errors {
+			if !seenErr[e.Error()] {
+				seenErr[e.Error()] = true
+				warnings = append(warnings, e.Error())
+			}
+		}
+
+		if p.TypesInfo == nil {
+			continue
+		}
+
+		rel := relPkg(strings.TrimSuffix(p.PkgPath, "_test"), module)
+		for _, f := range p.Syntax {
+			for _, d := range f.Decls {
+				fd, ok := d.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+
+				key := keyOf(p.Fset, fd.Name.Pos())
+				// a package's files come again in its test variant: the
+				// first reading is enough, the calls are the same
+				if g.fns[key] == nil {
+					g.fns[key] = newFn(p, fd, key, rel)
+				}
+
+				if fd.Body == nil {
+					continue
+				}
+
+				ast.Inspect(fd.Body, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+
+					callee := typeutil.StaticCallee(p.TypesInfo, call)
+					if callee == nil || callee.Pkg() == nil || !inside(callee.Pkg().Path(), module) {
+						return true
+					}
+
+					ck := keyOf(p.Fset, callee.Origin().Pos())
+					if g.callers[ck] == nil {
+						g.callers[ck] = map[string]bool{}
+					}
+
+					g.callers[ck][key] = true
+					return true
+				})
+			}
+		}
+	}
+
+	return g, warnings, nil
+}
+
+func inside(path, module string) bool {
+	return path == module || strings.HasPrefix(path, module+"/")
+}
+
+func relPkg(path, module string) string {
+	if path == module {
+		return "."
+	}
+
+	return strings.TrimPrefix(path, module+"/")
+}
+
+func keyOf(fset *token.FileSet, pos token.Pos) string {
+	p := fset.Position(pos)
+	return fmt.Sprintf("%s:%d", p.Filename, p.Line)
+}
+
+func newFn(p *packages.Package, fd *ast.FuncDecl, key, rel string) *fn {
+	start := p.Fset.Position(fd.Pos())
+	end := p.Fset.Position(fd.End())
+	f := &fn{
+		key:    key,
+		name:   pkgview.FuncName(fd),
+		pkg:    rel,
+		loc:    tree.At(p.Fset, fd.Name.Pos()),
+		method: fd.Recv != nil,
+		start:  start.Line,
+		end:    end.Line,
+	}
+	if strings.HasSuffix(start.Filename, "_test.go") && fd.Recv == nil {
+		for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+			if strings.HasPrefix(fd.Name.Name, prefix) {
+				f.test = true
+			}
+		}
+	}
+
+	if obj, ok := p.TypesInfo.Defs[fd.Name].(*types.Func); ok {
+		f.marks = pkgview.Marks(fd, p.TypesInfo, obj)
+	}
+
+	return f
+}
+
+// what happened to a changed function
+const (
+	modified = "modified"
+	added    = "new"
+	removed  = "deleted"
+)
+
+type changedFn struct {
+	*fn
+	how string
+}
+
+// changedFns are the functions the changed lines fall in, new or modified
+// by whether the base had a function of that name in the file, and the
+// functions of the base that are gone.
+func changedFns(ctx context.Context, g *graph, files map[string]*change, root, top, base string) ([]*changedFn, []*changedFn) {
+	byFile := map[string][]*fn{}
+	for _, f := range g.fns {
+		byFile[f.loc.File] = append(byFile[f.loc.File], f)
+	}
+
+	var out, gone []*changedFn
+	for file, c := range files {
+		before := map[string]bool{}
+		if !c.added {
+			for _, name := range declared(atBase(ctx, top, base, c.rel)) {
+				before[name] = true
+			}
+		}
+
+		now := map[string]bool{}
+		for _, f := range byFile[file] {
+			now[f.name] = true
+			if !c.added && !touched(c.lines, f.start, f.end) {
+				continue
+			}
+
+			how := modified
+			if !before[f.name] {
+				how = added
+			}
+
+			out = append(out, &changedFn{fn: f, how: how})
+		}
+
+		for name := range before {
+			if !now[name] {
+				rel, _ := filepath.Rel(root, filepath.Dir(file))
+				gone = append(gone, &changedFn{fn: &fn{name: name, pkg: filepath.ToSlash(rel), key: file + ":" + name}, how: removed})
+			}
+		}
+	}
+
+	sortFns(out)
+	sort.Slice(gone, func(i, j int) bool { return gone[i].key < gone[j].key })
+	return out, gone
+}
+
+func touched(lines map[int]bool, start, end int) bool {
+	for l := range lines {
+		if l >= start && l <= end {
+			return true
+		}
+	}
+
+	return false
+}
+
+// declared are the functions a file declares, by name as listed.
+func declared(src []byte) []string {
+	if src == nil {
+		return nil
+	}
+
+	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			out = append(out, pkgview.FuncName(fd))
+		}
+	}
+
+	return out
+}
+
+func sortFns[T interface{ get() *fn }](fs []T) {
+	sort.Slice(fs, func(i, j int) bool {
+		a, b := fs[i].get(), fs[j].get()
+		if a.pkg != b.pkg {
+			return a.pkg < b.pkg
+		}
+
+		if a.loc.File != b.loc.File {
+			return a.loc.File < b.loc.File
+		}
+
+		return a.loc.Line < b.loc.Line
+	})
+}
+
+func (c *changedFn) get() *fn { return c.fn }
+func (f *fn) get() *fn        { return f }
+
+// handler is a command and the function it runs.
+type handler struct {
+	path string // app run
+	key  string
+	loc  *tree.Loc
+}
+
+// commandHandlers are the module's commands with a handler, from the
+// command tree; none where it has no CLI.
+func commandHandlers(ctx context.Context, root string) []handler {
+	doc, err := cmds.Load(ctx, root)
+	if err != nil {
+		return nil
+	}
+
+	var out []handler
+	var walk func(n *tree.Node, path []string)
+	walk = func(n *tree.Node, path []string) {
+		if n.Kind != "command" {
+			return
+		}
+
+		path = append(append([]string{}, path...), n.Label)
+		for _, c := range n.Children {
+			if c.Kind == "handler" && c.Loc != nil {
+				out = append(out, handler{
+					path: strings.Join(path, " "),
+					key:  fmt.Sprintf("%s:%d", c.Loc.File, c.Loc.Line),
+					loc:  c.Loc,
+				})
+			}
+
+			walk(c, path)
+		}
+	}
+
+	for _, r := range doc.Roots {
+		walk(r, nil)
+	}
+
+	return out
+}
+
+// reach is what one changed function is reached from: every caller up the
+// static call graph, each with the caller it was first reached through
+// (towards the change).
+func reach(g *graph, from string) map[string]string {
+	next := map[string]string{from: ""}
+	queue := []string{from}
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		callers := make([]string, 0, len(g.callers[k]))
+		for c := range g.callers[k] {
+			callers = append(callers, c)
+		}
+
+		sort.Strings(callers)
+		for _, c := range callers {
+			if _, ok := next[c]; !ok {
+				next[c] = k
+				queue = append(queue, c)
+			}
+		}
+	}
+
+	return next
+}
+
+// via is the way from a caller down to the change: run → Load → ModuleRoot.
+func via(g *graph, next map[string]string, from string) string {
+	var names []string
+	for k := from; k != ""; k = next[k] {
+		if f := g.fns[k]; f != nil {
+			names = append(names, f.name)
+		}
+	}
+
+	return strings.Join(names, " → ")
+}
+
+func describe(g *graph, ch, deleted []*changedFn, handlers []handler) []*tree.Node {
+	changedKeys := map[string]bool{}
+	for _, c := range ch {
+		changedKeys[c.key] = true
+	}
+
+	reached := map[string][]string{} // caller → the changes it reaches
+	tests := map[string]string{}     // test → the way to the first change it reaches
+	commands := map[string]string{}  // command path → the way to a change
+	cmdLoc := map[string]*tree.Loc{}
+	var untested []*fn
+	for _, c := range ch {
+		next := reach(g, c.key)
+		hasTest := c.test
+		keys := make([]string, 0, len(next))
+		for k := range next {
+			keys = append(keys, k)
+		}
+
+		sort.Strings(keys)
+		for _, k := range keys {
+			f := g.fns[k]
+			if f == nil {
+				continue
+			}
+
+			if f.test {
+				hasTest = true
+				if _, ok := tests[k]; !ok {
+					tests[k] = via(g, next, k)
+				}
+			}
+
+			if k != c.key && !changedKeys[k] && !f.test {
+				reached[k] = append(reached[k], c.name)
+			}
+
+			for _, h := range handlers {
+				if h.key == k {
+					if _, ok := commands[h.path]; !ok {
+						commands[h.path] = via(g, next, k)
+						cmdLoc[h.path] = h.loc
+					}
+				}
+			}
+		}
+
+		if !hasTest {
+			untested = append(untested, c.fn)
+		}
+	}
+
+	var roots []*tree.Node
+	changedNodes := make([]*tree.Node, 0, len(ch)+len(deleted))
+	var all []*changedFn
+	all = append(all, ch...)
+	all = append(all, deleted...)
+	for _, c := range all {
+		n := fnNode(c.fn)
+		n.Badges = append([]string{c.how}, n.Badges...)
+		changedNodes = append(changedNodes, n)
+	}
+
+	roots = append(roots, group("changed", changedNodes, all))
+
+	if len(reached) > 0 {
+		var fs []*fn
+		for k := range reached {
+			fs = append(fs, g.fns[k])
+		}
+
+		sortFns(fs)
+		more := 0
+		if len(fs) > maxReached {
+			more, fs = len(fs)-maxReached, fs[:maxReached]
+		}
+
+		nodes := make([]*tree.Node, 0, len(fs))
+		for _, f := range fs {
+			n := fnNode(f)
+			n.Detail = "→ " + strings.Join(uniq(reached[f.key]), ", ")
+			nodes = append(nodes, n)
+		}
+
+		gr := group("reaches", nodes, fs)
+		if more > 0 {
+			gr.Children = append(gr.Children, &tree.Node{Label: fmt.Sprintf("… and %d more", more), Kind: "outside"})
+		}
+
+		roots = append(roots, gr)
+	}
+
+	if len(commands) > 0 {
+		paths := make([]string, 0, len(commands))
+		for p := range commands {
+			paths = append(paths, p)
+		}
+
+		sort.Strings(paths)
+		g := &tree.Node{Label: fmt.Sprintf("commands (%d)", len(paths)), Kind: "group"}
+		for _, p := range paths {
+			g.Children = append(g.Children, &tree.Node{Label: p, Kind: "command", Detail: "via " + commands[p], Loc: cmdLoc[p]})
+		}
+
+		roots = append(roots, g)
+	}
+
+	if len(tests) > 0 {
+		var fs []*fn
+		for k := range tests {
+			fs = append(fs, g.fns[k])
+		}
+
+		sortFns(fs)
+		gr := &tree.Node{Label: fmt.Sprintf("tests (%d)", len(fs)), Kind: "group"}
+		for _, f := range fs {
+			n := fnNode(f)
+			n.Detail = tests[f.key]
+			gr.Children = append(gr.Children, n)
+		}
+
+		roots = append(roots, gr)
+	}
+
+	if len(untested) > 0 {
+		sortFns(untested)
+		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group"}
+		for _, f := range untested {
+			gr.Children = append(gr.Children, fnNode(f))
+		}
+
+		roots = append(roots, gr)
+	}
+
+	return roots
+}
+
+func uniq(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+func fnNode(f *fn) *tree.Node {
+	kind := "func"
+	if f.method {
+		kind = "method"
+	}
+
+	n := &tree.Node{Label: f.name, Kind: kind, Loc: f.loc, Badges: append([]string{}, f.marks...)}
+	if f.test {
+		n.Badges = append(n.Badges, "test")
+	}
+
+	if f.loc == nil {
+		// gone: nothing to open
+		n.Kind = "outside"
+	}
+
+	return n
+}
+
+// group gathers function entries under their packages.
+func group[T interface{ get() *fn }](label string, nodes []*tree.Node, fs []T) *tree.Node {
+	byPkg := map[string]*tree.Node{}
+	var order []string
+	for i, n := range nodes {
+		pkg := fs[i].get().pkg
+		if byPkg[pkg] == nil {
+			byPkg[pkg] = &tree.Node{Label: pkg, Kind: "package"}
+			order = append(order, pkg)
+		}
+
+		byPkg[pkg].Children = append(byPkg[pkg].Children, n)
+	}
+
+	sort.Strings(order)
+	g := &tree.Node{Kind: "group"}
+	total := 0
+	for _, pkg := range order {
+		p := byPkg[pkg]
+		total += len(p.Children)
+		p.Label = fmt.Sprintf("%s (%d)", pkg, len(p.Children))
+		g.Children = append(g.Children, p)
+	}
+
+	g.Label = fmt.Sprintf("%s (%d function%s", label, total, plural(total))
+	if len(order) > 1 {
+		g.Label += fmt.Sprintf(" in %d packages", len(order))
+	}
+
+	g.Label += ")"
+	return g
+}

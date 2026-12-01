@@ -123,6 +123,15 @@ func marks(info *fnInfo) []string {
 	return out
 }
 
+// Marks are the badges a function declared as fd gets in a package view,
+// complex n and effects: …, for other views that list functions.
+func Marks(fd *ast.FuncDecl, info *types.Info, self *types.Func) []string {
+	return marks(&fnInfo{complexity: cognitive(fd, info, self), effects: effects(fd, info)})
+}
+
+// FuncName is how a function reads in a flat list: Disk.Get for a method.
+func FuncName(fd *ast.FuncDecl) string { return fnName(fd) }
+
 // fnNode is one function of the package as an entry of a list or a call.
 func (d *describer) fnNode(info *fnInfo) *tree.Node {
 	kind := "func"

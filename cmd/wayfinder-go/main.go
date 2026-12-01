@@ -11,6 +11,7 @@ import (
 
 	"github.com/shrukan/wayfinder/internal/cmds"
 	"github.com/shrukan/wayfinder/internal/funcs"
+	"github.com/shrukan/wayfinder/internal/impact"
 	"github.com/shrukan/wayfinder/internal/modview"
 	"github.com/shrukan/wayfinder/internal/pkggraph"
 	"github.com/shrukan/wayfinder/internal/pkgview"
@@ -21,7 +22,7 @@ import (
 // protocol with every change the plugin has to know about.
 const (
 	version  = "0.1.0" // x-release-please-version
-	protocol = 1
+	protocol = 2
 )
 
 const usage = `usage: wayfinder-go <command> [flags]
@@ -37,6 +38,9 @@ commands:
           and importers (argument: import path or directory; default: the
           package in -C dir)
   pkgs    print the module's package import graph as JSON
+  impact  what the changes since the default branch (or [ref]) touch:
+          the functions changed, what reaches them, the commands and
+          tests that do, and the changed functions no test reaches
   version print the version and the protocol the plugin checks
 
 Every command takes -C dir: any directory inside the module (default ".").
@@ -61,6 +65,8 @@ func main() {
 		err = runFunc(ctx, os.Args[2:])
 	case "pkg":
 		err = runPkg(ctx, os.Args[2:])
+	case "impact":
+		err = runImpact(ctx, os.Args[2:])
 	case "pkgs":
 		err = run(os.Args[2:], "pkgs", func(dir string) (any, error) { return pkggraph.Load(ctx, dir) })
 	case "version", "--version":
@@ -113,6 +119,24 @@ func runFunc(ctx context.Context, args []string) error {
 	}
 
 	doc, err := funcs.Load(ctx, *dir, positions)
+	if err != nil {
+		return err
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(doc)
+}
+
+func runImpact(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("impact", flag.ExitOnError)
+	dir := fs.String("C", ".", "run in `dir` (any directory inside the module)")
+	_ = fs.Parse(args)
+	if fs.NArg() > 1 {
+		return fmt.Errorf("impact takes one ref, got %d", fs.NArg())
+	}
+
+	doc, err := impact.Load(ctx, *dir, fs.Arg(0))
 	if err != nil {
 		return err
 	}
