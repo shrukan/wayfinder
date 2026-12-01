@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/shrukan/wayfinder/compare/v0.1.0...v0.2.0) (2026-12-01)
+
+
+### Features
+
+* a calmer tree: counts in the footer, any entry in the right pane, open at once ([13a21dd](https://github.com/shrukan/wayfinder/commit/13a21dd947e1e72f407b1dc106dee84024450b3f))
+* flow for any language with a call hierarchy ([aba9681](https://github.com/shrukan/wayfinder/commit/aba9681236d0a7806170654a39e56f5ab9df4287))
+* impact of a branch's changes ([03c9651](https://github.com/shrukan/wayfinder/commit/03c9651b44b0d9ffe66e663466a1803ecc9cc8f4))
+* peek and hover, from any language server ([f40134e](https://github.com/shrukan/wayfinder/commit/f40134e172be0572e1029f4c78510889dcaae9c5))
+* references, with what wayfinder knows per language ([c4bc805](https://github.com/shrukan/wayfinder/commit/c4bc805a753ab472002ded018b2f5f6b6b6bafc5))
+* subcommands before flags, and a package's subpackages in one step ([15dee5c](https://github.com/shrukan/wayfinder/commit/15dee5c10b41374f2a15fdad89956afbf7a21ce0))
+
+
+### Bug Fixes
+
+* build the help index where no plugin manager did ([07b66e1](https://github.com/shrukan/wayfinder/commit/07b66e1327a6d5e178fa8c85c9b0b7ffb1afe7cc))
+
+
+### Documentation
+
+* a simpler README, with the badges explained ([43e3677](https://github.com/shrukan/wayfinder/commit/43e3677e13acf401446835bec1bbf853e8f3ae2e))
+
 ## 0.1.0 (2026-11-29)
 
 
