@@ -1285,6 +1285,41 @@ do
 			f.close()
 		end
 
+		-- without wayfinder-go, or without go: the calls still, by name
+		local path = vim.env.PATH
+		for _, lacks in ipairs({ "bin", "go" }) do
+			if lacks == "bin" then
+				wayfinder.setup({ bin = "no-such-wayfinder-go" })
+			else
+				wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+				vim.env.PATH = ""
+			end
+
+			check(wayfinder.missing() == lacks, "without " .. lacks .. ": " .. tostring(wayfinder.missing()))
+			vim.cmd("only")
+			vim.cmd.edit(mod .. "/flowapp/main.go")
+			vim.api.nvim_win_set_cursor(0, { line_of(0, "func run(") + 1, 2 })
+			notes = {}
+			local w = open_view("flow")
+			check(w ~= nil, "without " .. lacks .. ": flow opens")
+			if w then
+				local text = table.concat(vim.api.nvim_buf_get_lines(w.bufnr, 0, -1, false), "\n")
+				check(text:find("save", 1, true), "without " .. lacks .. ": what it calls: " .. text)
+				check(#notes == 0, "without " .. lacks .. ": no complaint: " .. table.concat(notes, " | "))
+				-- a Go view says what it needs and leaves this one open
+				wayfinder.navigate("pkg", {}, w)
+				check(not w.is_closed(), "without " .. lacks .. ": the viewer stays")
+				check(
+					table.concat(notes, " "):find(lacks == "go" and "go is not on PATH" or "not found", 1, true),
+					"without " .. lacks .. ": says so: " .. table.concat(notes, " | ")
+				)
+				w.close()
+			end
+		end
+
+		vim.env.PATH = path
+		wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+
 		local client = vim.lsp.get_client_by_id(id)
 		if client then
 			stop(client)

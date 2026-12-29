@@ -38,7 +38,8 @@ function M.fetch(locs, ctx, cb)
 		end
 	end
 
-	if #args == 0 then
+	-- without wayfinder-go nothing is known: names do
+	if #args == 0 or vim.fn.executable(ctx.bin) ~= 1 or vim.fn.executable("go") ~= 1 then
 		return vim.schedule(function()
 			cb(nil)
 		end)

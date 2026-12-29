@@ -22,10 +22,14 @@ servers, without what wayfinder knows of Go.
 ## Requirements
 
 - Neovim 0.11 or newer
-- Go 1.26 or newer, to build `wayfinder-go`; the `go` command must be on
-  `PATH` when it runs. Like gopls, it must be built with a Go at least as
-  new as the `go` directive of the module it reads.
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
+- For the Go views (the module, `pkg`, `cmds`, `impact`, `objects`): Go 1.26
+  or newer, to build `wayfinder-go`; the `go` command must be on `PATH` when
+  it runs. Like gopls, it must be built with a Go at least as new as the `go`
+  directive of the module it reads.
+
+Without Go, `peek`, `hover`, `refs` and `flow` still work: they need only a
+language server.
 
 Optional, each adding something:
 
@@ -43,10 +47,11 @@ Optional, each adding something:
 ## Install
 
 The plugin and its binary, `wayfinder-go`, come from the same repository:
-install the plugin, then build the binary in its directory with
-`go install ./cmd/wayfinder-go`, again after each update. Each way below
-does that for you. wayfinder says so when plugin and binary do not match.
-No `setup()` call is needed; it only changes options.
+install the plugin, then build the binary in its directory with `go install
+./cmd/wayfinder-go`, again after each update. Each way below does that for
+you, and without Go the build can be left out. wayfinder says so when plugin
+and binary do not match. No `setup()` call is needed; it only changes
+options.
 
 **lazy.nvim.** The repository's `lazy.lua` brings nui.nvim and the build
 step, so the name is enough:
@@ -74,7 +79,8 @@ update, so it comes before `vim.pack.add()`:
 vim.api.nvim_create_autocmd("PackChanged", {
   callback = function(ev)
     local name, kind = ev.data.spec.name, ev.data.kind
-    if name == "wayfinder" and (kind == "install" or kind == "update") then
+    local changed = name == "wayfinder" and (kind == "install" or kind == "update")
+    if changed and vim.fn.executable("go") == 1 then
       vim.system({ "go", "install", "./cmd/wayfinder-go" }, { cwd = ev.data.path }):wait()
     end
   end,

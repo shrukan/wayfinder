@@ -29,9 +29,12 @@ JSON and jumps to the code. No LLM is involved.
 
 Required:
 - Neovim 0.11 or newer
-- Go 1.26 or newer, to build `wayfinder-go`; the `go` command must be on
-  PATH when it runs, since it reads modules through `go list`
 - nui.nvim (https://github.com/MunifTanjim/nui.nvim)
+
+For the Go views (the module, pkg, pkgs, cmds, impact and objects):
+- Go 1.26 or newer, to build `wayfinder-go`; the `go` command must be on
+  PATH when it runs, since it reads modules through `go list`. Without Go,
+  peek, hover, refs and flow still work, from a language server.
 
 Optional, each adding something:
 - gopls running for the module: call trees, callers, implementations,
@@ -53,14 +56,16 @@ directive of the module it reads, as gopls must.
 
 The plugin and the `wayfinder-go` binary come from the same repository:
 install the plugin, then build the binary in its directory with
-`go install ./cmd/wayfinder-go`, and again after updates. No `setup()` call
-is needed; it only changes options (|wayfinder-config|).
+`go install ./cmd/wayfinder-go`, and again after updates; without Go,
+leave the build out. No `setup()` call is needed; it only changes options (|wayfinder-config|).
 
 vim.pack (Neovim 0.12), the hook before |vim.pack.add()|: >lua
     vim.api.nvim_create_autocmd("PackChanged", {
       callback = function(ev)
         local name, kind = ev.data.spec.name, ev.data.kind
-        if name == "wayfinder" and (kind == "install" or kind == "update") then
+        local changed = name == "wayfinder"
+          and (kind == "install" or kind == "update")
+        if changed and vim.fn.executable("go") == 1 then
           vim.system({ "go", "install", "./cmd/wayfinder-go" },
             { cwd = ev.data.path }):wait()
         end

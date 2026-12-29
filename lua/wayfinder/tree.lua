@@ -1281,7 +1281,7 @@ function M.open(doc, opts)
 			local item = node.item
 			-- the objects come from wayfinder-go: only for what it reads
 			if is_func(item) and item.loc and not item.interface then
-				if not require("wayfinder.lang").of(item.loc.file).analyzed then
+				if not require("wayfinder.lang").of(item.loc.file).analyzed or require("wayfinder").missing() then
 					return nil
 				end
 

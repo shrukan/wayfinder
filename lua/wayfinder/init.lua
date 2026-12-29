@@ -100,6 +100,19 @@ M.protocol = 3
 
 M.install = "go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest"
 
+--- What the Go side (the module, pkg, cmds, impact and objects views,
+--- signatures) lacks: "go", which wayfinder-go is built with and runs to read
+--- a module, "bin", the binary itself, or nil when both are there. Peek,
+--- hover, refs and flow do without.
+---@return "go"|"bin"|nil
+function M.missing()
+	if vim.fn.executable("go") ~= 1 then
+		return "go"
+	end
+
+	return vim.fn.executable(M.config.bin) ~= 1 and "bin" or nil
+end
+
 --- What `bin version` says: its version and protocol, or nil and why not.
 function M.bin_version(bin)
 	bin = bin or M.config.bin
@@ -129,6 +142,14 @@ end
 -- protocol
 local checked
 local function check_bin()
+	if M.missing() == "go" then
+		notify(
+			"this view needs Go 1.26 or newer, and go is not on PATH; peek, hover, refs and flow work without it",
+			vim.log.levels.WARN
+		)
+		return false
+	end
+
 	if checked == M.config.bin then
 		return true
 	end
@@ -204,8 +225,9 @@ local function flow(opts)
 
 	root = root or client.root_dir or vim.fs.dirname(file)
 
-	-- the signatures of Go's functions come from wayfinder-go
-	if lang.analyzed and not check_bin() then
+	-- the signatures of Go's functions come from wayfinder-go; without it
+	-- the calls are shown by name, but one that does not match is an error
+	if lang.analyzed and not M.missing() and not check_bin() then
 		return
 	end
 
@@ -323,7 +345,7 @@ function M.run(view, opts)
 		return M.hover(opts)
 	end
 
-	-- any language with a call hierarchy; only Go's needs the binary
+	-- any language with a call hierarchy
 	if view == "flow" then
 		return flow(opts)
 	end
@@ -440,6 +462,11 @@ end
 --- the cursor where it was.
 ---@param from table the viewer navigated away from
 function M.navigate(view, opts, from)
+	-- the viewer stays when there is nothing to go to
+	if not vim.tbl_contains({ "peek", "hover", "flow", "refs" }, view) and not check_bin() then
+		return
+	end
+
 	if from and from.run then
 		history[#history + 1] = { view = from.run.view, opts = from.run.opts, position = from.position() }
 		from.close()
