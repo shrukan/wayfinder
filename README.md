@@ -1,23 +1,28 @@
 # wayfinder
 
-Find your way around a large Go codebase from Neovim. wayfinder shows code
-as a tree with the source beside it: move through the tree and the code
-follows.
+A Neovim plugin for exploring Go code: packages, entry points, call flows
+and the impact of a change, as one tree with the source beside it.
 
 ![The calls and callers of a function, with the objects and the code of the caller under the cursor](docs/images/flow.png)
 
-- **How is this wired?** What a function calls and who calls it, opened
-  step by step.
-- **Where do I start?** The module's packages, the most relied on first;
-  a package's entry points, types and state; a program's commands.
-- **What does my change touch?** The functions, commands and tests that
-  reach it. One key runs just those tests; a coding agent can do the same
-  from a shell.
-- **Who uses this?** Every use, under the function it is in.
+## Features
 
-Everything comes from the source, read with Go's own type checker; no LLM is
-involved. Peek, hover, references and flow also work with other language
-servers, without what wayfinder knows of Go.
+- **Module overview**: packages as a directory tree, the most relied on
+  first, and the commands of a urfave/cli or cobra program.
+- **Entry points**: what a package offers, ordered by how much the module
+  uses it, each with the places that use it and what it calls inside.
+- **Call flow**: what a function calls and who calls it, opened step by
+  step.
+- **Impact**: the old and new code of a branch's changes, the functions,
+  commands and tests that reach them, and what no test reaches. One key runs
+  just those tests.
+- **References, peek and hover**: from the language server, with what
+  wayfinder knows of each function, such as its complexity and effects.
+- **Command line**: the tests a change needs as JSON, for scripts and coding
+  agents.
+
+wayfinder reads the source with Go's own type checker. References, peek,
+hover and call flow also work with other language servers.
 
 ## Requirements
 
@@ -44,7 +49,7 @@ Optional, each adding something:
 
 `:checkhealth wayfinder` checks all of these.
 
-## Install
+## Installation
 
 The plugin and its binary, `wayfinder-go`, come from the same repository:
 install the plugin, then build the binary in its directory with `go install
@@ -106,7 +111,7 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 `bin` to its path). Without the plugin's checkout:
 `go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest`.
 
-## Quick start
+## Usage
 
 1. Open a Go file of a module, with gopls running.
 2. `:Wayfinder` opens the module: its commands, if it has a CLI, and its
@@ -118,7 +123,7 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 5. On a function, `<CR>` shows what it calls, `gr` who calls it.
 6. `?` lists the keys of the pane you are in; `q` closes.
 
-## Views
+### Commands
 
 | Command | Opens |
 |---|---|
@@ -133,143 +138,99 @@ The binary lands in `$(go env GOPATH)/bin`, which must be on `PATH` (or set
 | `:Wayfinder refs [part]` | where the symbol is defined, used and implemented, as a tree, from any language server |
 | `:Wayfinder hover` | what the language server says about the symbol, laid out, with wayfinder's facts for Go |
 
-They are all one tree with the same keys: everything opens in place, read
-when first opened and kept until a Go file is saved, so opening it again or
-going back is instant. A view can name its layout: `:Wayfinder cmds split`.
+All views share one tree and the same keys. What was read is kept until a Go
+file is saved, so opening it again is instant. A view can name its layout:
+`:Wayfinder cmds split`. `:help wayfinder` describes everything in full.
+
+## Views
+
+### Module
 
 ![The module: its packages, one of them open](docs/images/module.png)
 
-**The module.** Its packages as a directory tree, the ones the module relies
-on most first (a package weighs one, plus one per package that imports it),
-each with how many packages import it, how many it imports and its lines. A
-package opens into its view; under a package, its imports and importers
-open into theirs, so the import graph can be walked.
+`:Wayfinder` lists the packages by how many others import them, each with its
+importers, imports and size. A package opens in place; its imports and
+importers open into theirs, so the import graph can be walked.
 
-**A package** opens into these groups:
+### Package and entry points
+
+![The entry points of a package: one is open, with the place that uses it, shown in the code, and what it calls inside the package](docs/images/entry-points.png)
+
+`:Wayfinder pkg` shows how a package is used and how it works. Its **entry
+points** are the exported functions and methods, the most used first. Each
+opens into the places of the module that use it, as code, and into what it
+calls inside the package.
+
+The other groups:
 
 | Group | Holds |
 |---|---|
-| entry points | the exported functions and methods, the most used first; each opens into the places of the module that use it, as code, and what it calls inside the package: the mechanism |
 | types | each exported type: where it is used, a struct's fields (unexported too, with tags and comments), an interface's implementations and methods, its constructors, methods and typed constants |
 | vars, consts | the rest of the API, with values |
 | state | package-level variables its functions write, with who writes them, and `init` functions |
 | files | each file with its doc and its declarations; in Go a file is often one mechanism |
 | imports, imported by | the module's packages on either side |
 
-![A package: a type with its fields, constructors and methods](docs/images/package.png)
-
-**The command tree** reads urfave/cli (v1–v3) and cobra programs: commands
-with their subcommands, handler and flags. A handler opens into what it
-calls (gopls), and every call opens further; an interface method opens into
-its implementations.
-
-**The right pane** shows the code of the entry under the cursor and, above
-it in a tall float, the objects of its function: what the function works
-with, grouped into parameters, results, locals, fields (with reads and
-writes), types, package variables and function values. For anything that is
-not a function, it shows the entry in full: description, every badge and the
-whole doc. `O` switches between code and objects, `p` hides the pane.
-
-**The objects sidebar** (`:Wayfinder objects`) is that list for the
-function your cursor is in while you edit, in a window on the right.
-
-**The peek** (`:Wayfinder peek`) shows the definition of the symbol under
-the cursor in a float below it, with its doc comment. It is the file's own
-buffer, so you can edit it there. Peek again inside it to go deeper; `q`
-goes back one level and closes at the first, `go` opens the file in your
-window (`<C-o>` returns), `<C-v>` `<C-x>` `<C-t>` in a split or tab. It
-works with any language server, not only gopls. The title shows the way
-back and where the definition is, and the float is as high as the
-definition.
+### Impact
 
 ![The impact of a change: the old line above the new one, the three tests that reach it, failed, and two new functions without a test](docs/images/impact.png)
 
-**The impact** (`:Wayfinder impact`) of this branch: the functions, types,
-variables and constants changed since it left the default branch
-(uncommitted changes included), new, modified or deleted; the module's
-functions that reach them; the commands whose handlers do, with the way
-down (`app run via run → Load → ModuleRoot`); the tests that reach them;
-and the changed functions no test reaches: exported ones as a warning,
-unexported ones, getters and setters as info. The code pane shows what
-changed: new lines marked in the file, the old ones above them (`d` hides
-them), and a deleted function as it was. `:Wayfinder impact v0.1.0`
-compares with any ref instead. `→` is a call; `⇢` is what may reach the
-change: a call through an interface, a function passed on (a handler, a
-callback), or a use of a type, variable or constant. `t` runs the tests
-that reach the changes and shows how each went, the failures at the line
-that failed.
+`:Wayfinder impact` shows what a branch changes since it left the default
+branch, uncommitted changes included. `:Wayfinder impact v0.1.0` compares
+with any ref.
+
+- **Code**: new lines are marked in the file, the old ones stand above them
+  (`d` hides them). A deleted function shows as it was.
+- **Reach**: the functions, commands and tests that reach a change, with the
+  way down (`app run via run → Load → ModuleRoot`). `→` is a call; `⇢` is
+  what may reach it: a call through an interface, a function passed on, or a
+  use of a type, variable or constant.
+- **Tests**: `t` runs the tests that reach the changes and lists the
+  failures at the line that failed.
+- **Untested**: the changed functions no test reaches, exported ones as a
+  warning, unexported ones, getters and setters as info.
+
+### References
 
 ![The references of a method, each under the function it is in](docs/images/refs.png)
 
-**The references** (`:Wayfinder refs`) of the symbol under the cursor:
-its definition, references and implementations, in the viewer, so the
-code follows the cursor. The uses gather by package, each under the function
-it is in: the line shows the use, the badges what wayfinder knows of the
-function (`complex 23`, `effects: exec`), and it opens into what it calls,
-with `gr` into who calls it. Other languages get their files and the lines
-in each. `:Wayfinder refs implementations` shows one part alone.
+`:Wayfinder refs` shows the definition, references and implementations of
+the symbol under the cursor. The uses gather by package, each under the
+function it is in, which opens into what it calls. Other languages get their
+files and the lines in each. `:Wayfinder refs implementations` shows one part
+alone.
 
-**The hover** (`:Wayfinder hover`) is the language server's hover, laid
-out: the declaration first as highlighted code (no ```` ``` ```` fences),
-then the doc, with its closing link (pkg.go.dev) on `gx`. For Go it adds
-what wayfinder knows under the declaration: `used ×3 in 2 pkgs`,
-`complex 18`, `effects: fs`. Any language server works; only the Go facts
-are Go's.
+### Commands of a program
 
-## Keys
+`:Wayfinder cmds` reads urfave/cli (v1–v3) and cobra programs: commands with
+their subcommands, handler and flags. A handler opens into what it calls,
+and an interface method into its implementations.
 
-In the tree:
+### Peek and hover
 
-| Key | |
-|---|---|
-| `<CR>` | open or close; on a leaf, go into its code |
-| `gd` | go into the code of the entry |
-| `go` | open the code for real and close |
-| `o` `<Tab>` | open or close |
-| `l` `h` | open, close or up to the parent |
-| `L` `H` | open everything loaded below, close all |
-| `-` | up to the entry this one belongs to |
-| `gp` | the package of the entry, in its own view |
-| `<C-o>` | back to the view before |
-| `gr` | who calls the function (gopls) |
-| `t` | in the impact view: run the tests the changes reach |
-| `d` | in the impact view: show or hide what changed in the code |
-| `K` | the full entry |
-| `/` | find any loaded entry: command names first, then functions and packages, descriptions, flags and env vars |
-| `O` | right pane: code, objects above the code, objects |
-| `p` | hide or show the right pane (outside a float: preview) |
-| `D` | full or compact lines |
-| `?` `g?` | the keys |
-| `q` | close |
+`:Wayfinder peek` shows a definition in a float below the cursor. It is the
+file's own buffer, so it can be edited there. Peek again inside it to go
+deeper; `q` goes back, `go` opens the file, and `<C-v>` `<C-x>` `<C-t>` open
+it in a split or tab.
 
-Between the panes of the float you move with the keys that move between
-windows: Vim's `<C-w>h`/`j`/`k`/`l`, and your own mappings that do it (say
-`<C-h>` mapped to `<C-w><C-h>`), which wayfinder picks up. In the code pane,
-an ordinary buffer, `q` goes back to the tree and `g?` lists its keys; in
-the objects, `<CR>` shows an object's definition.
+`:Wayfinder hover` lays out the language server's hover: the declaration as
+highlighted code, then the doc, with its link on `gx`. For Go it adds what
+wayfinder knows: `used ×3 in 2 pkgs`, `complex 18`, `effects: fs`.
 
-Every key can be changed or turned off, by window and action; the help and
-the hints in the borders follow:
+### Objects
 
-```lua
-opts = {
-  keys = {
-    tree = { close = { "q", "<Esc>" }, search = false, help = "<F1>" },
-    sidebar = { close = "Q" },
-  },
-}
-```
+The right pane shows the code of the entry under the cursor and, in a tall
+float, the objects of its function above it: parameters, results, locals,
+fields with their reads and writes, types and package variables. `O`
+switches between them, `p` hides the pane. `:Wayfinder objects` shows the
+same list in a sidebar while you edit.
 
-`:help wayfinder-config-keys` lists the actions; a mapping to a Lua function
-(smart-splits, tmux navigators) cannot be read, so add its key there by
-name, or as `"<wincmd-l>"` for the keys that move right.
-
-## Badges
+### Badges
 
 <details>
-<summary>What the tags in brackets after an entry mean</summary>
+<summary>The tags in brackets after an entry</summary>
 
-The tags in brackets after an entry. Those that count uses (`used ×…`,
+Those that count uses (`used ×…`,
 `read`/`write ×…`, `not used outside`) show in the footer only; the others
 also on the tree's lines.
 
@@ -329,6 +290,54 @@ also on the tree's lines.
 
 </details>
 
+## Keys
+
+In the tree:
+
+| Key | |
+|---|---|
+| `<CR>` | open or close; on a leaf, go into its code |
+| `gd` | go into the code of the entry |
+| `go` | open the code for real and close |
+| `o` `<Tab>` | open or close |
+| `l` `h` | open, close or up to the parent |
+| `L` `H` | open everything loaded below, close all |
+| `-` | up to the entry this one belongs to |
+| `gp` | the package of the entry, in its own view |
+| `<C-o>` | back to the view before |
+| `gr` | who calls the function (gopls) |
+| `t` | in the impact view: run the tests the changes reach |
+| `d` | in the impact view: show or hide what changed in the code |
+| `K` | the full entry |
+| `/` | find any loaded entry: command names first, then functions and packages, descriptions, flags and env vars |
+| `O` | right pane: code, objects above the code, objects |
+| `p` | hide or show the right pane (outside a float: preview) |
+| `D` | full or compact lines |
+| `?` `g?` | the keys |
+| `q` | close |
+
+Between the panes of the float you move with the keys that move between
+windows: Vim's `<C-w>h`/`j`/`k`/`l`, and your own mappings that do it (say
+`<C-h>` mapped to `<C-w><C-h>`), which wayfinder picks up. In the code pane,
+an ordinary buffer, `q` goes back to the tree and `g?` lists its keys; in
+the objects, `<CR>` shows an object's definition.
+
+Every key can be changed or turned off, by window and action; the help and
+the hints in the borders follow:
+
+```lua
+opts = {
+  keys = {
+    tree = { close = { "q", "<Esc>" }, search = false, help = "<F1>" },
+    sidebar = { close = "Q" },
+  },
+}
+```
+
+`:help wayfinder-config-keys` lists the actions; a mapping to a Lua function
+(smart-splits, tmux navigators) cannot be read, so add its key there by
+name, or as `"<wincmd-l>"` for the keys that move right.
+
 ## Configuration
 
 `setup()` or lazy.nvim's `opts`; everything is optional:
@@ -354,6 +363,28 @@ also on the tree's lines.
 
 `:help wayfinder-config` has every option.
 
+## Scripts and coding agents
+
+`wayfinder-go` works without Neovim, so a script or an LLM agent can ask it
+which tests a change needs:
+
+```sh
+wayfinder-go tests              # since the default branch, uncommitted changes included
+wayfinder-go tests --run main   # since a ref, and run them
+```
+
+It prints JSON: what changed, the tests that reach it and how,
+the changed functions no test reaches, and the `go test` command; with
+`--run` also how each test went and what the failures said, exiting with 1
+when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
+
+```md
+After changing Go code, run `wayfinder-go tests --run` and fix what fails.
+Consider a test for each function under `untested` with level `warning`;
+level `info` is worth a look. It can miss tests, so
+run `go test ./...` before you finish.
+```
+
 ## How it works
 
 wayfinder is two halves. **`wayfinder-go`** reads a module with
@@ -365,6 +396,9 @@ shows that tree and asks gopls for what only a language server knows: calls,
 callers and implementations. Every view prints the same document, so a new
 view needs no new UI, and full support for another language would need only
 its own analyzer.
+
+<details>
+<summary>How the command tree is read, and limits</summary>
 
 The command tree follows command values from where they are created,
 through variables, function results, parameters, slices and `append`, into
@@ -388,29 +422,9 @@ Limits:
   implementations open below it.
 - Linux and macOS.
 
-## Scripts and coding agents
+</details>
 
-`wayfinder-go` works without Neovim, so a script or an LLM agent can ask it
-which tests a change needs:
-
-```sh
-wayfinder-go tests              # since the default branch, uncommitted changes included
-wayfinder-go tests --run main   # since a ref, and run them
-```
-
-It prints JSON: what changed, the tests that reach it and how,
-the changed functions no test reaches, and the `go test` command; with
-`--run` also how each test went and what the failures said, exiting with 1
-when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
-
-```md
-After changing Go code, run `wayfinder-go tests --run` and fix what fails.
-Consider a test for each function under `untested` with level `warning`;
-level `info` is worth a look. It can miss tests, so
-run `go test ./...` before you finish.
-```
-
-## Development
+## Contributing
 
 ```sh
 task test   # Go tests, then the viewer's tests in a headless Neovim
