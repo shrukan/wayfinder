@@ -127,13 +127,30 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
 :Wayfinder impact [ref]
     What the changes of this branch touch: since it left the default
     branch (origin's HEAD, else main or master), or since [ref], the
-    changes not committed yet included. Groups: changed (functions, new,
-    modified or deleted), reaches (the module's functions that call them,
-    up the static calls), commands (whose handlers reach them, with the
-    way down), tests (that reach them) and untested (changed, no test
-    reaches them). Calls through interfaces and function values are not
-    followed, so an untested function may still be tested through one. Read
-    anew each time it opens.
+    changes not committed yet included. Groups: changed (functions, types,
+    variables and constants, new, modified or deleted), reaches (the
+    module's functions that do), commands (whose handlers reach them, with
+    the way down), tests (that reach them) and untested (changed functions
+    no test reaches). Read anew each time it opens.
+
+    In the way down, → is a call and ⇢ what may reach the change: a call
+    through an interface (to every type of the module that implements it),
+    a function passed on, a method other packages call (ServeHTTP,
+    String), or a use of a type, variable or constant. Not followed:
+    reflection, other processes, and changes outside Go code (test data,
+    embedded files, go.mod).
+
+    `t` runs the tests that reach the changes, with `go test`: each then
+    says passed or failed, and failures are listed at the line that failed,
+    their output on `K`. Files are read as saved. It is a quick first
+    check, not the full suite.
+
+                                                              *wayfinder-tests*
+    The same from a shell, for scripts and coding agents: >sh
+        wayfinder-go tests [-C dir] [--run] [ref]
+<   prints JSON: what changed, the tests that reach it and how, the
+    changed functions no test reaches and the `go test` command; with --run
+    also how the tests went, exiting with 1 when one failed.
 
                                                              *wayfinder-peek*
 :Wayfinder peek [type]
@@ -193,6 +210,7 @@ In a tree:
     gp            the package of the entry, in its own view
     <C-o>         back to the view before, the cursor where it was
     gr            who calls the function (gopls)
+    t             impact: run the tests the changes reach
     K             the full entry: signature, doc, badges
     /                                                        *wayfinder-search*
                   find any loaded entry: commands by name first, then
@@ -298,7 +316,7 @@ read, so add its key by name.
 
 The actions and their defaults: `require("wayfinder.keys").defaults`. In
 the tree: activate toggle expand collapse expand_all collapse_all parent
-jump open preview focus_code mode package back callers info search details
+jump open preview focus_code mode package back callers test info search details
 help close. In the code pane: tree objects open help. In the objects pane:
 activate tree code mode help. In the sidebar: activate close. In the peek:
 close open vsplit split tab next prev. In the hover: close link.
@@ -323,6 +341,7 @@ treesitter groups (`@type.go`, ...) where the grammar is installed.
     WayfinderBadge      a badge         WayfinderDetail    a description
     WayfinderDoc        godoc           WayfinderSig       a signature
     WayfinderGroup      a group         WayfinderGuide     indent guides
+    WayfinderFailure    a test that failed
     WayfinderBorder     the borders between panes
     WayfinderCursorLine the cursor line in a float
 

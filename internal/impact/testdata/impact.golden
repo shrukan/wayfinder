@@ -7,8 +7,9 @@ changed (4 functions in 2 packages) [group]
     write [func] {modified; effects: fs} @store/store.go:12
     Count [func] {new} @store/store.go:17
     old [outside] {deleted}
-reaches (2 functions in 2 packages) [group]
-  . (1) [package]
+reaches (3 functions in 2 packages) [group]
+  . (2) [package]
+    main [func] → key, write {effects: os} @main.go:14
     run [func] → key, write @main.go:25
   store (1) [package]
     Save [func] → write @store/store.go:7
@@ -16,6 +17,6 @@ commands (1) [group]
   app run [command] via run → key @main.go:25
 tests (1) [group]
   TestSave [func] TestSave → Save → write {test} @store/store_test.go:5
-untested (2) [group] no test calls them directly or through static calls; calls through interfaces and function values are not followed
+untested (2) [group] no test found that reaches them
   key [func] @main.go:34
   Count [func] @store/store.go:17

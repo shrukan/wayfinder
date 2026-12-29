@@ -96,7 +96,7 @@ M.module_of = module_of
 
 --- The shape of the CLI's output this plugin reads; wayfinder-go version
 --- must report the same.
-M.protocol = 2
+M.protocol = 3
 
 M.install = "go install github.com/shrukan/wayfinder/cmd/wayfinder-go@latest"
 

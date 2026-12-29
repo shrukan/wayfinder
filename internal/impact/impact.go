@@ -1,11 +1,12 @@
 // Package impact describes what the changes of a branch touch: the
-// functions that changed since the branch left the default branch (the
+// functions, types, variables and constants that changed since the branch left the default branch (the
 // changes not committed yet included), the functions of the module that
-// reach them through static calls, the commands whose handlers reach them,
+// reach them through calls, the commands whose handlers reach them,
 // the tests that do, and the changed functions no test reaches.
 //
-// Calls are followed as the type checker sees them: through interfaces and
-// function values they are not.
+// Calls are followed as the type checker sees them, and through interfaces
+// to every type of the module that implements them. What mentions a function
+// without calling it, or a type, variable or constant, may reach it too.
 package impact
 
 import (
@@ -32,12 +33,14 @@ import (
 // maxReached is how many reached functions are listed; beyond, a count.
 const maxReached = 200
 
-// staticOnly qualifies the untested group: a test may still reach them in
-// a way that is not followed.
-const staticOnly = "no test calls them directly or through static calls; calls through interfaces and function values are not followed"
+// noneFound qualifies the untested group: a test may still reach them in a
+// way that is not followed.
+const noneFound = "no test found that reaches them"
 
-// fn is one function declared in the module, by where its name is.
+// fn is one function declared in the module, by where its name is; or,
+// where decl says so, a type, variable or constant.
 type fn struct {
+	decl   string // "type", "var" or "const"; "" for a function
 	key    string // file:line of the name
 	name   string // Disk.Get
 	pkg    string // the package's path relative to the module ("." for its root)
@@ -49,14 +52,62 @@ type fn struct {
 	end    int
 }
 
-type graph struct {
-	fns     map[string]*fn
-	callers map[string]map[string]bool // callee → its callers
+// runs tells whether go test runs f without being asked for benchmarks.
+func (f *fn) runs() bool {
+	return f.test && !strings.HasPrefix(f.name, "Benchmark")
 }
 
-// Load describes what the changes since ref touch, in the module that
-// contains dir; ref "" is the default branch.
-func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
+type graph struct {
+	fns map[string]*fn
+	// declaration → what reaches it: true for a call, false for what may:
+	// through an interface, or by using it
+	callers map[string]map[string]bool
+}
+
+// add records a call.
+func (g *graph) add(callee, caller string) {
+	if g.callers[callee] == nil {
+		g.callers[callee] = map[string]bool{}
+	}
+
+	g.callers[callee][caller] = true
+}
+
+// may records that caller may reach callee, unless it is known to.
+func (g *graph) may(callee, caller string) {
+	if callee == caller || g.callers[callee][caller] {
+		return
+	}
+
+	if g.callers[callee] == nil {
+		g.callers[callee] = map[string]bool{}
+	}
+
+	g.callers[callee][caller] = false
+}
+
+// title is f's name, with what it is where it is not a function.
+func (f *fn) title() string {
+	if f.decl == "" {
+		return f.name
+	}
+
+	return f.decl + " " + f.name
+}
+
+// analysis is what changed since a ref, in a module and its call graph;
+// without a change in the module the graph is nil.
+type analysis struct {
+	root, module string
+	since        *since
+	files        int // Go files of the module that changed
+	graph        *graph
+	warnings     []string
+	changed      []*changedFn
+	deleted      []*changedFn
+}
+
+func analyze(ctx context.Context, dir, ref string) (*analysis, error) {
 	root, err := golist.ModuleRoot(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -78,7 +129,6 @@ func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
 		return nil, err
 	}
 
-	out := &tree.Doc{View: "impact", Module: pg.Module, Roots: []*tree.Node{}}
 	inModule := map[string]*change{}
 	for file, c := range changed {
 		if strings.HasPrefix(file, root+string(filepath.Separator)) {
@@ -86,23 +136,37 @@ func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
 		}
 	}
 
-	head := sinceNode(s, len(inModule))
+	a := &analysis{root: root, module: pg.Module, since: s, files: len(inModule)}
 	if len(inModule) == 0 {
-		head.Label = fmt.Sprintf("no Go changes in the module since %s (%s)", s.ref, s.base)
-		out.Roots = append(out.Roots, head)
-		return out, nil
+		return a, nil
 	}
 
-	g, warnings, err := load(ctx, root, pg.Module)
+	a.graph, a.warnings, err = load(ctx, root, pg.Module)
 	if err != nil {
 		return nil, err
 	}
 
-	out.Warnings = warnings
+	a.changed, a.deleted = changedFns(ctx, a.graph, inModule, root, top, s.full)
+	return a, nil
+}
+
+// Load describes what the changes since ref touch, in the module that
+// contains dir; ref "" is the default branch.
+func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
+	a, err := analyze(ctx, dir, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &tree.Doc{View: "impact", Module: a.module, Roots: []*tree.Node{}, Warnings: a.warnings}
+	head := sinceNode(a.since, a.files)
 	out.Roots = append(out.Roots, head)
-	ch, deleted := changedFns(ctx, g, inModule, root, top, s.full)
-	handlers := commandHandlers(ctx, root)
-	out.Roots = append(out.Roots, describe(g, ch, deleted, handlers)...)
+	if a.graph == nil {
+		head.Label = fmt.Sprintf("no Go changes in the module since %s (%s)", a.since.ref, a.since.base)
+		return out, nil
+	}
+
+	out.Roots = append(out.Roots, describe(a, commandHandlers(ctx, a.root))...)
 	return out, nil
 }
 
@@ -142,6 +206,9 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 	g := &graph{fns: map[string]*fn{}, callers: map[string]map[string]bool{}}
 	var warnings []string
 	seenErr := map[string]bool{}
+	through := &ifaces{calls: map[string]*ifaceCall{}}
+	used := &uses{at: map[string]map[string]bool{}, owner: map[string]string{}}
+	out := &outside{seen: map[string]bool{}}
 	for _, p := range pkgs {
 		for _, e := range p.Errors {
 			if !seenErr[e.Error()] {
@@ -150,53 +217,115 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 			}
 		}
 
-		if p.TypesInfo == nil {
+		// a .test package is the main go test writes, which names every test
+		if p.TypesInfo == nil || strings.HasSuffix(p.PkgPath, ".test") {
 			continue
+		}
+
+		through.declare(p)
+		out.read(p, module)
+
+		// read records what node, all or part of the declaration key, calls
+		// and mentions
+		read := func(node ast.Node, key string) {
+			used.mention(p, module, node, key)
+			ast.Inspect(node, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+
+				through.call(p, call, key)
+				callee := typeutil.StaticCallee(p.TypesInfo, call)
+				if callee != nil && callee.Pkg() != nil && inside(callee.Pkg().Path(), module) {
+					g.add(keyOf(p.Fset, callee.Origin().Pos()), key)
+				}
+
+				return true
+			})
 		}
 
 		rel := relPkg(strings.TrimSuffix(p.PkgPath, "_test"), module)
 		for _, f := range p.Syntax {
 			for _, d := range f.Decls {
-				fd, ok := d.(*ast.FuncDecl)
-				if !ok {
-					continue
-				}
-
-				key := keyOf(p.Fset, fd.Name.Pos())
 				// a package's files come again in its test variant: the
 				// first reading is enough, the calls are the same
-				if g.fns[key] == nil {
-					g.fns[key] = newFn(p, fd, key, rel)
-				}
+				if fd, ok := d.(*ast.FuncDecl); ok {
+					key := keyOf(p.Fset, fd.Name.Pos())
+					if g.fns[key] == nil {
+						g.fns[key] = newFn(p, fd, key, rel)
+					}
 
-				if fd.Body == nil {
+					read(fd, key)
 					continue
 				}
 
-				ast.Inspect(fd.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
+				var before *fn
+				for _, o := range newDecls(p, d, rel) {
+					if g.fns[o.key] == nil {
+						g.fns[o.key] = o.fn
 					}
 
-					callee := typeutil.StaticCallee(p.TypesInfo, call)
-					if callee == nil || callee.Pkg() == nil || !inside(callee.Pkg().Path(), module) {
-						return true
+					for l := o.start; l <= o.end; l++ {
+						used.owner[fmt.Sprintf("%s:%d", o.loc.File, l)] = o.key
 					}
 
-					ck := keyOf(p.Fset, callee.Origin().Pos())
-					if g.callers[ck] == nil {
-						g.callers[ck] = map[string]bool{}
+					// a constant may count on (iota) from the one above it,
+					// or repeat it
+					if before != nil && o.decl == "const" {
+						g.may(before.key, o.key)
 					}
 
-					g.callers[ck][key] = true
-					return true
-				})
+					before = o.fn
+					read(o.spec, o.key)
+				}
 			}
 		}
 	}
 
+	used.connect(g)
+	through.connect(g)
+	out.connect(g, through.types, used.owner)
+	startup(g)
 	return g, warnings, nil
+}
+
+type decl struct {
+	*fn
+	spec ast.Spec
+}
+
+// newDecls are the types, variables and constants d declares.
+func newDecls(p *packages.Package, d ast.Decl, rel string) []decl {
+	gd, ok := d.(*ast.GenDecl)
+	if !ok {
+		return nil
+	}
+
+	var out []decl
+	for _, spec := range gd.Specs {
+		var name *ast.Ident
+		switch spec := spec.(type) {
+		case *ast.TypeSpec:
+			name = spec.Name
+		case *ast.ValueSpec:
+			name = spec.Names[0]
+		default:
+			continue
+		}
+
+		out = append(out, decl{spec: spec, fn: &fn{
+			key:   keyOf(p.Fset, name.Pos()),
+			decl:  gd.Tok.String(),
+			name:  name.Name,
+			pkg:   rel,
+			loc:   tree.At(p.Fset, name.Pos()),
+			start: p.Fset.Position(spec.Pos()).Line,
+			end:   p.Fset.Position(spec.End()).Line,
+		}})
+	}
+
+	return out
 }
 
 func inside(path, module string) bool {
@@ -229,11 +358,7 @@ func newFn(p *packages.Package, fd *ast.FuncDecl, key, rel string) *fn {
 		end:    end.Line,
 	}
 	if strings.HasSuffix(start.Filename, "_test.go") && fd.Recv == nil {
-		for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
-			if strings.HasPrefix(fd.Name.Name, prefix) {
-				f.test = true
-			}
-		}
+		f.test = isTest(fd.Name.Name)
 	}
 
 	if obj, ok := p.TypesInfo.Defs[fd.Name].(*types.Func); ok {
@@ -255,7 +380,7 @@ type changedFn struct {
 	how string
 }
 
-// changedFns are the functions the changed lines fall in, new or modified
+// changedFns are the declarations the changed lines fall in, new or modified
 // by whether the base had a function of that name in the file, and the
 // functions of the base that are gone.
 func changedFns(ctx context.Context, g *graph, files map[string]*change, root, top, base string) ([]*changedFn, []*changedFn) {
@@ -275,13 +400,13 @@ func changedFns(ctx context.Context, g *graph, files map[string]*change, root, t
 
 		now := map[string]bool{}
 		for _, f := range byFile[file] {
-			now[f.name] = true
+			now[f.title()] = true
 			if !c.added && !touched(c.lines, f.start, f.end) {
 				continue
 			}
 
 			how := modified
-			if !before[f.name] {
+			if !before[f.title()] {
 				how = added
 			}
 
@@ -311,7 +436,7 @@ func touched(lines map[int]bool, start, end int) bool {
 	return false
 }
 
-// declared are the functions a file declares, by name as listed.
+// declared is what a file declares, by title.
 func declared(src []byte) []string {
 	if src == nil {
 		return nil
@@ -326,6 +451,16 @@ func declared(src []byte) []string {
 	for _, d := range f.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok {
 			out = append(out, pkgview.FuncName(fd))
+			continue
+		}
+
+		for _, spec := range d.(*ast.GenDecl).Specs {
+			switch spec := spec.(type) {
+			case *ast.TypeSpec:
+				out = append(out, "type "+spec.Name.Name)
+			case *ast.ValueSpec:
+				out = append(out, d.(*ast.GenDecl).Tok.String()+" "+spec.Names[0].Name)
+			}
 		}
 	}
 
@@ -419,67 +554,84 @@ func reach(g *graph, from string) map[string]string {
 	return next
 }
 
-// via is the way from a caller down to the change: run → Load → ModuleRoot.
+// via is the way from a caller down to the change: run → Load → ModuleRoot,
+// with ⇢ where it may reach it: through an interface, or by using it.
 func via(g *graph, next map[string]string, from string) string {
-	var names []string
+	var b strings.Builder
 	for k := from; k != ""; k = next[k] {
-		if f := g.fns[k]; f != nil {
-			names = append(names, f.name)
+		f := g.fns[k]
+		if f == nil {
+			continue
+		}
+
+		b.WriteString(f.title())
+		if to := next[k]; to != "" {
+			if g.callers[to][k] {
+				b.WriteString(" → ")
+			} else {
+				b.WriteString(" ⇢ ")
+			}
 		}
 	}
 
-	return strings.Join(names, " → ")
+	return b.String()
 }
 
-func describe(g *graph, ch, deleted []*changedFn, handlers []handler) []*tree.Node {
+// reached is what the changes are reached from.
+type reached struct {
+	callers  map[string][]string // caller → the changes it reaches
+	tests    map[string]string   // test → the way to the first change it reaches
+	ways     map[string]string   // any function → the way to the first change it reaches
+	untested []*fn
+}
+
+func (a *analysis) reached() *reached {
+	g := a.graph
 	changedKeys := map[string]bool{}
-	for _, c := range ch {
+	for _, c := range a.changed {
 		changedKeys[c.key] = true
 	}
 
-	reached := map[string][]string{} // caller → the changes it reaches
-	tests := map[string]string{}     // test → the way to the first change it reaches
-	commands := map[string]string{}  // command path → the way to a change
-	cmdLoc := map[string]*tree.Loc{}
-	var untested []*fn
-	for _, c := range ch {
+	r := &reached{callers: map[string][]string{}, tests: map[string]string{}, ways: map[string]string{}}
+	for _, c := range a.changed {
 		next := reach(g, c.key)
 		hasTest := c.test
-		keys := make([]string, 0, len(next))
 		for k := range next {
-			keys = append(keys, k)
-		}
-
-		sort.Strings(keys)
-		for _, k := range keys {
 			f := g.fns[k]
 			if f == nil {
 				continue
 			}
 
+			if r.ways[k] == "" {
+				r.ways[k] = via(g, next, k)
+			}
+
+			hasTest = hasTest || f.runs()
 			if f.test {
-				hasTest = true
-				if _, ok := tests[k]; !ok {
-					tests[k] = via(g, next, k)
-				}
-			}
-
-			if k != c.key && !changedKeys[k] && !f.test {
-				reached[k] = append(reached[k], c.name)
-			}
-
-			for _, h := range handlers {
-				if h.key == k {
-					if _, ok := commands[h.path]; !ok {
-						commands[h.path] = via(g, next, k)
-						cmdLoc[h.path] = h.loc
-					}
-				}
+				r.tests[k] = r.ways[k]
+			} else if k != c.key && f.decl == "" && !changedKeys[k] {
+				r.callers[k] = append(r.callers[k], c.title())
 			}
 		}
 
-		if !hasTest {
-			untested = append(untested, c.fn)
+		if !hasTest && c.decl == "" {
+			r.untested = append(r.untested, c.fn)
+		}
+	}
+
+	sortFns(r.untested)
+	return r
+}
+
+func describe(a *analysis, handlers []handler) []*tree.Node {
+	g, ch, deleted := a.graph, a.changed, a.deleted
+	r := a.reached()
+	reached, tests, untested := r.callers, r.tests, r.untested
+	commands := map[string]string{} // command path → the way to a change
+	cmdLoc := map[string]*tree.Loc{}
+	for _, h := range handlers {
+		if way := r.ways[h.key]; way != "" && commands[h.path] == "" {
+			commands[h.path], cmdLoc[h.path] = way, h.loc
 		}
 	}
 
@@ -556,8 +708,7 @@ func describe(g *graph, ch, deleted []*changedFn, handlers []handler) []*tree.No
 	}
 
 	if len(untested) > 0 {
-		sortFns(untested)
-		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group", Detail: staticOnly}
+		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group", Detail: noneFound}
 		for _, f := range untested {
 			gr.Children = append(gr.Children, fnNode(f))
 		}
@@ -585,6 +736,10 @@ func fnNode(f *fn) *tree.Node {
 	kind := "func"
 	if f.method {
 		kind = "method"
+	}
+
+	if f.decl != "" {
+		kind = f.decl
 	}
 
 	n := &tree.Node{Label: f.name, Kind: kind, Loc: f.loc, Badges: append([]string{}, f.marks...)}
@@ -624,7 +779,14 @@ func group[T interface{ get() *fn }](label string, nodes []*tree.Node, fs []T) *
 		g.Children = append(g.Children, p)
 	}
 
-	g.Label = fmt.Sprintf("%s (%d function%s", label, total, plural(total))
+	what := "function"
+	for _, f := range fs {
+		if f.get().decl != "" {
+			what = "declaration" // functions, types, variables, constants
+		}
+	}
+
+	g.Label = fmt.Sprintf("%s (%d %s%s", label, total, what, plural(total))
 	if len(order) > 1 {
 		g.Label += fmt.Sprintf(" in %d packages", len(order))
 	}

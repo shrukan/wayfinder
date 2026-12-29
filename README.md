@@ -162,14 +162,17 @@ works with any language server, not only gopls. The title shows the way
 back and where the definition is, and the float is as high as the
 definition.
 
-**The impact** (`:Wayfinder impact`) of this branch: the functions changed
-since it left the default branch (uncommitted changes included), new,
-modified or deleted; the module's functions that reach them through
-static calls; the commands whose handlers do, with the way down
-(`app run via run → Load → ModuleRoot`); the tests that reach them; and
-the changed functions no test reaches. `:Wayfinder impact v0.1.0`
-compares with any ref instead. Calls through interfaces and function
-values are not followed.
+**The impact** (`:Wayfinder impact`) of this branch: the functions, types,
+variables and constants changed since it left the default branch
+(uncommitted changes included), new, modified or deleted; the module's
+functions that reach them; the commands whose handlers do, with the way
+down (`app run via run → Load → ModuleRoot`); the tests that reach them;
+and the changed functions no test reaches. `:Wayfinder impact v0.1.0`
+compares with any ref instead. `→` is a call; `⇢` is what may reach the
+change: a call through an interface, a function passed on (a handler, a
+callback), or a use of a type, variable or constant. `t` runs the tests
+that reach the changes and shows how each went, the failures at the line
+that failed.
 
 **The references** (`:Wayfinder refs`) of the symbol under the cursor:
 its definition, references and implementations, in the viewer, so the
@@ -208,6 +211,7 @@ In the tree:
 | `gp` | the package of the entry, in its own view |
 | `<C-o>` | back to the view before |
 | `gr` | who calls the function (gopls) |
+| `t` | in the impact view: run the tests the changes reach |
 | `K` | the full entry |
 | `/` | find any loaded entry: command names first, then functions and packages, descriptions, flags and env vars |
 | `O` | right pane: code, objects above the code, objects |
@@ -356,6 +360,27 @@ Limits:
 - Calls through an interface show as the interface's method; its
   implementations open below it.
 - Linux and macOS.
+
+## Scripts and coding agents
+
+`wayfinder-go` works without Neovim, so a script or an LLM agent can ask it
+which tests a change needs:
+
+```sh
+wayfinder-go tests              # since the default branch, uncommitted changes included
+wayfinder-go tests --run main   # since a ref, and run them
+```
+
+It prints JSON: what changed, the tests that reach it and how,
+the changed functions no test reaches, and the `go test` command; with
+`--run` also how each test went and what the failures said, exiting with 1
+when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
+
+```md
+After changing Go code, run `wayfinder-go tests --run` and fix what fails.
+Consider a test for each function under `untested`. It can miss tests, so
+run `go test ./...` before you finish.
+```
 
 ## Development
 

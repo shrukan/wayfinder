@@ -50,6 +50,9 @@ M.icons = {
 	file = vim.fn.nr2char(0xF15B),
 	site = vim.fn.nr2char(0xF149),
 	seen = "↑",
+	-- after a run of the tests (impact)
+	failures = "✗",
+	failure = "✗",
 }
 
 -- default = true: a colorscheme or the user can override any of these
@@ -86,6 +89,8 @@ local links = {
 	WayfinderEnv = "String",
 	WayfinderLoading = "Comment",
 	WayfinderUnresolved = "DiagnosticWarn",
+	WayfinderFailures = "DiagnosticError",
+	WayfinderFailure = "DiagnosticError",
 	WayfinderCycle = "DiagnosticHint",
 	WayfinderDetail = "Comment",
 	WayfinderBadge = "DiagnosticInfo",
@@ -173,6 +178,7 @@ local help = {
 		{ "package", "the package of the entry, in its view" },
 		{ "back", "back to the view before" },
 		{ "callers", "who calls the function (language server)" },
+		{ "test", "impact: run the tests the changes reach" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -223,6 +229,7 @@ local help = {
 		{ "package", "the package of the entry, in its view" },
 		{ "back", "back to the view before" },
 		{ "callers", "who calls the function (language server)" },
+		{ "test", "impact: run the tests the changes reach" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -467,7 +474,8 @@ local function render_line(node, compact, bare, quiet)
 	for _, badge in ipairs(item.badges or {}) do
 		-- where a flag's value may also come from stands out: $ENV
 		if not (quiet and counts_use(badge)) then
-			line:append(" [" .. badge .. "]", badge:sub(1, 1) == "$" and "WayfinderEnv" or "WayfinderBadge")
+			local group = badge:sub(1, 1) == "$" and "WayfinderEnv" or "WayfinderBadge"
+			line:append(" [" .. badge .. "]", badge == "failed" and "WayfinderFailure" or group)
 		end
 	end
 
@@ -1944,6 +1952,28 @@ function M.open(doc, opts)
 		return out
 	end
 
+	v.all_nodes = all_nodes
+
+	-- puts item, a group of its own, last among the roots, in place of the
+	-- one of that kind there was, and goes to it; nil only removes that
+	function v.set_group(kind, item)
+		for _, node in ipairs(tree:get_nodes()) do
+			if node.item.kind == kind then
+				tree:remove_node(node:get_id())
+			end
+		end
+
+		if not item then
+			tree:render()
+			return show_path()
+		end
+
+		local group = build({ item }, ids)[1]
+		tree:add_node(group)
+		group:expand()
+		v.reveal(group)
+	end
+
 	-- opens the parents of node, puts the cursor on it, and lets the code
 	-- pane follow
 	function v.reveal(node)
@@ -2338,6 +2368,9 @@ function M.open(doc, opts)
 		package = v.goto_package,
 		back = v.back,
 		callers = v.callers,
+		test = function()
+			require("wayfinder.testrun").run(v, opts.bin, opts.root)
+		end,
 		info = v.show,
 		search = v.search,
 		details = v.toggle_details,
@@ -2350,6 +2383,13 @@ function M.open(doc, opts)
 	end
 
 	keys.bind(h.bufnr, "tree", actions)
+	vim.api.nvim_create_autocmd("BufWipeout", {
+		buffer = h.bufnr,
+		once = true,
+		callback = function()
+			require("wayfinder.testrun").stop(v)
+		end,
+	})
 
 	-- the document, when the view opened before it was read (a line saying
 	-- so stands in until then)

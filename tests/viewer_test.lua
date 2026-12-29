@@ -1980,6 +1980,56 @@ if vim.fn.executable("git") == 1 then
 		check(text:find("changed (1 function)", 1, true), "impact: write changed: " .. text)
 		check(text:find("app run", 1, true), "impact: the command it reaches")
 		check(text:find("TestSave", 1, true), "impact: the test that reaches it")
+
+		-- t runs the tests that reach the changes, and shows how they went
+		local function shown()
+			return table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
+		end
+
+		local function test()
+			vim.api.nvim_set_current_win(v.winid())
+			vim.api.nvim_feedkeys("t", "x", false)
+			check(v.testing ~= nil, "impact t: the tests run")
+			vim.wait(60000, function()
+				return v.testing == nil
+			end)
+		end
+
+		notes = {}
+		test()
+		check(shown():find("[passed]", 1, true), "impact t: passed: " .. shown() .. table.concat(notes, " | "))
+		check(not shown():find("failures", 1, true), "impact t: no failures")
+		check(
+			table.concat(notes, " "):find("tests: 1 passed", 1, true),
+			"impact t: says so: " .. table.concat(notes, " | ")
+		)
+
+		local test_file = dir .. "/store/store_test.go"
+		local before = vim.fn.readfile(test_file)
+		vim.fn.writefile(
+			vim.split((table.concat(before, "\n"):gsub("_ = Save", 't.Error("no luck")\n\t_ = Save')), "\n"),
+			test_file
+		)
+		test()
+		check(
+			shown():find("[failed]", 1, true) and not shown():find("[passed]", 1, true),
+			"impact t: failed: " .. shown()
+		)
+		check(shown():find("failures (1)", 1, true) and shown():find("no luck", 1, true), "impact t: why: " .. shown())
+		local at = line_of(v.bufnr, "no luck")
+		if at then
+			vim.api.nvim_win_set_cursor(v.winid(), { at, 0 })
+			local loc = v.tree:get_node().item.loc
+			check(loc and loc.file == test_file and loc.line == 6, "impact t: where: " .. vim.inspect(loc))
+		end
+
+		-- mended, the failures go
+		vim.fn.writefile(before, test_file)
+		test()
+		check(
+			shown():find("[passed]", 1, true) and not shown():find("failures", 1, true),
+			"impact t: again: " .. shown()
+		)
 		v.close()
 	end
 

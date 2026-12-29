@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -22,7 +23,7 @@ import (
 // protocol with every change the plugin has to know about.
 const (
 	version  = "0.1.0" // x-release-please-version
-	protocol = 2
+	protocol = 3
 )
 
 const usage = `usage: wayfinder-go <command> [flags]
@@ -41,6 +42,10 @@ commands:
   impact  what the changes since the default branch (or [ref]) touch:
           the functions changed, what reaches them, the commands and
           tests that do, and the changed functions no test reaches
+  tests   the tests that reach what changed since the default branch (or
+          [ref]), the changed functions none reaches, and the go test
+          command for them; --run runs them, adds how each went, and exits
+          with 1 when one fails
   version print the version and the protocol the plugin checks
 
 Every command takes -C dir: any directory inside the module (default ".").
@@ -67,6 +72,8 @@ func main() {
 		err = runPkg(ctx, os.Args[2:])
 	case "impact":
 		err = runImpact(ctx, os.Args[2:])
+	case "tests":
+		err = runTests(ctx, os.Args[2:])
 	case "pkgs":
 		err = run(os.Args[2:], "pkgs", func(dir string) (any, error) { return pkggraph.Load(ctx, dir) })
 	case "version", "--version":
@@ -78,6 +85,10 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "wayfinder-go: unknown command %q\n\n%s", os.Args[1], usage)
 		os.Exit(2)
+	}
+
+	if errors.Is(err, errFailed) {
+		os.Exit(1)
 	}
 
 	if err != nil {
@@ -144,6 +155,44 @@ func runImpact(ctx context.Context, args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)
+}
+
+// errFailed ends the program with 1 after its output said why.
+var errFailed = errors.New("tests failed")
+
+func runTests(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("tests", flag.ExitOnError)
+	dir := fs.String("C", ".", "run in `dir` (any directory inside the module)")
+	execute := fs.Bool("run", false, "run the tests")
+	_ = fs.Parse(args)
+	if fs.NArg() > 1 {
+		return fmt.Errorf("tests takes one ref, after the flags, got %d", fs.NArg())
+	}
+
+	doc, err := impact.LoadTests(ctx, *dir, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+
+	if *execute {
+		if err := doc.RunTests(ctx); err != nil {
+			return err
+		}
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	// for reading as much as for parsing: -> and & as they are
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(doc); err != nil {
+		return err
+	}
+
+	if doc.Run != nil && !doc.Run.OK {
+		return errFailed
+	}
+
+	return nil
 }
 
 func runPkg(ctx context.Context, args []string) error {
