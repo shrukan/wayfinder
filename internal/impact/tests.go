@@ -46,7 +46,7 @@ type TestFunc struct {
 
 const limits = "Tests are found by following calls and uses in the source. → marks a call, ⇢ what may reach the " +
 	"change: a call through an interface, or a use of a function, type, variable or constant. Not followed: " +
-	"reflection, other processes, and changes outside Go code (test data, embedded files, go.mod). " +
+	"reflection (but methods named in templates in Go code), other processes, and changes outside Go code (test data, embedded files, go.mod). " +
 	"These tests are a quick first check: run the full suite before relying on the change."
 
 // maxPattern keeps -run below what a single argument may hold on Linux.

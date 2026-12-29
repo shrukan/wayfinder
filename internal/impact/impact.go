@@ -207,7 +207,7 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 	var warnings []string
 	seenErr := map[string]bool{}
 	through := &ifaces{calls: map[string]*ifaceCall{}}
-	used := &uses{at: map[string]map[string]bool{}, owner: map[string]string{}}
+	used := &uses{at: map[string]map[string]bool{}, owner: map[string]string{}, templates: map[string]map[string]bool{}}
 	out := &outside{seen: map[string]bool{}}
 	for _, p := range pkgs {
 		for _, e := range p.Errors {

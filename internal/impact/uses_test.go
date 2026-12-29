@@ -79,6 +79,34 @@ func TestLabel(t *testing.T) { Label() }
 func TestNamed(t *testing.T) { Named() }
 func TestNone(t *testing.T)  {}
 `,
+	"page/page.go": `package page
+
+import (
+	"io"
+	"text/template"
+)
+
+type item struct{ parts []string }
+
+func (i item) Parts() []string { return i.parts }
+
+func (i item) Rest() []string { return i.parts }
+
+const layout = ` + "`{{/* a list */}}{{range $i, $p := .Parts}}{{$p}}{{end}} not .Rest`" + `
+
+func Render(w io.Writer) error {
+	return template.Must(template.New("").Parse(layout)).Execute(w, any(item{}))
+}
+`,
+	"page/page_test.go": `package page
+
+import (
+	"io"
+	"testing"
+)
+
+func TestRender(t *testing.T) { _ = Render(io.Discard) }
+`,
 	"cli/root.go": `package cli
 
 type command struct {
@@ -127,6 +155,8 @@ func TestUses(t *testing.T) {
 		{"a variable's value", "web/web.go", `Name: "x"`, `Name: "y"`, "TestNamed"},
 		{"a command added in init", "cli/serve.go", "func runServe() {}", "func runServe() { _ = 1 }", "TestExecute"},
 		{"what TestMain calls", "web/web_test.go", "func setup() {}", "func setup() { _ = 1 }", all},
+		{"a method a template calls", "page/page.go", "Parts() []string { return", "Parts() []string { _ = 1; return", "TestRender"},
+		{"a method only its text names", "page/page.go", "Rest() []string { return", "Rest() []string { _ = 1; return", ""},
 		{"a comment", "web/web.go", "const Timeout", "// Timeout is long.\nconst Timeout", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

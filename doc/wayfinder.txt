@@ -136,9 +136,10 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     In the way down, → is a call and ⇢ what may reach the change: a call
     through an interface (to every type of the module that implements it),
     a function passed on, a method other packages call (ServeHTTP,
-    String), or a use of a type, variable or constant. Not followed:
-    reflection, other processes, and changes outside Go code (test data,
-    embedded files, go.mod).
+    String), a method a template in the Go code names, or a use of a type,
+    variable or constant. Not followed: other reflection, templates in
+    files of their own, other processes, and changes outside Go code (test
+    data, embedded files, go.mod).
 
     `t` runs the tests that reach the changes, with `go test`: each then
     says passed or failed, and failures are listed at the line that failed,

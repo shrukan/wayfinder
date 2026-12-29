@@ -2,8 +2,10 @@ package impact
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"maps"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -20,11 +22,41 @@ type uses struct {
 	// file:line → the type, variable or constant (by key) declared there,
 	// for every line of its declaration
 	owner map[string]string
+	// a method's name → the declarations whose templates call it
+	templates map[string]map[string]bool
+}
+
+// text/template calls methods by name: {{range .VisibleFlags}}.
+var (
+	action = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
+	member = regexp.MustCompile(`\.(\p{Lu}\w*)`)
+)
+
+// template records the methods that lit, where it is a template, may call.
+// The type it is given is not known here, so any method of that name counts.
+func (u *uses) template(lit *ast.BasicLit, key string) {
+	if lit.Kind != token.STRING || !strings.Contains(lit.Value, "{{") {
+		return
+	}
+
+	for _, a := range action.FindAllString(lit.Value, -1) {
+		for _, m := range member.FindAllStringSubmatch(a, -1) {
+			if u.templates[m[1]] == nil {
+				u.templates[m[1]] = map[string]bool{}
+			}
+
+			u.templates[m[1]][key] = true
+		}
+	}
 }
 
 // mention records what node, part of the declaration key, mentions.
 func (u *uses) mention(p *packages.Package, module string, node ast.Node, key string) {
 	ast.Inspect(node, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.BasicLit); ok {
+			u.template(lit, key)
+		}
+
 		id, ok := n.(*ast.Ident)
 		if !ok {
 			return true
@@ -68,6 +100,16 @@ func (u *uses) connect(g *graph) {
 		}
 
 		for user := range users {
+			g.may(key, user)
+		}
+	}
+
+	for key, f := range g.fns {
+		if !f.method {
+			continue
+		}
+
+		for user := range u.templates[f.name[strings.LastIndexByte(f.name, '.')+1:]] {
 			g.may(key, user)
 		}
 	}
