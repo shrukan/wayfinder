@@ -157,8 +157,8 @@ func TestThroughInterfaces(t *testing.T) {
 		t.Errorf("tests:\n%s\nwant:\n%s", got, want)
 	}
 
-	if got := names(d.Untested); got != "Mem.Put" {
-		t.Errorf("untested: %s", got)
+	if len(d.Untested) != 1 || d.Untested[0].Name != "Mem.Put" || d.Untested[0].Level != "warning" {
+		t.Errorf("untested: %+v", d.Untested)
 	}
 
 	if want := "go test -run '^(TestSave)$' ./app"; d.Command != want {

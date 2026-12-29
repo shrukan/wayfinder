@@ -136,7 +136,15 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     variables and constants, new, modified or deleted), reaches (the
     module's functions that do), commands (whose handlers reach them, with
     the way down), tests (that reach them) and untested (changed functions
-    no test reaches). Read anew each time it opens.
+    no test reaches): exported ones as a warning, and under "untested,
+    minor" unexported ones, getters and setters. Read anew each time it
+    opens.
+
+    The code shows what changed since then: new lines are marked in the
+    file (WayfinderDiffNew), which stays an ordinary buffer, and the old
+    ones stand above them (WayfinderDiffOld). A modified function opens at
+    its first change. A deleted function shows as it
+    was. `d` hides and shows the changes; they go when the view closes.
 
     In the way down, → is a call and ⇢ what may reach the change: a call
     through an interface (to every type of the module that implements it),
@@ -155,7 +163,8 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     The same from a shell, for scripts and coding agents: >sh
         wayfinder-go tests [-C dir] [--run] [ref]
 <   prints JSON: what changed, the tests that reach it and how, the
-    changed functions no test reaches and the `go test` command; with --run
+    changed functions no test reaches (level warning, or info and why) and
+    the `go test` command; with --run
     also how the tests went, exiting with 1 when one failed.
 
                                                              *wayfinder-peek*
@@ -217,6 +226,7 @@ In a tree:
     <C-o>         back to the view before, the cursor where it was
     gr            who calls the function (gopls)
     t             impact: run the tests the changes reach
+    d             impact: show / hide what changed in the code
     K             the full entry: signature, doc, badges
     /                                                        *wayfinder-search*
                   find any loaded entry: commands by name first, then

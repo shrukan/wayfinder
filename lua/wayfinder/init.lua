@@ -193,6 +193,7 @@ local function show(doc, title, root, run, opts)
 		root = root,
 		bin = M.config.bin,
 		module = doc.module,
+		base = doc.base,
 		source_win = vim.api.nvim_get_current_win(),
 		split = M.config.split,
 		float = M.config.float,

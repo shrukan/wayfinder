@@ -53,6 +53,9 @@ M.icons = {
 	-- after a run of the tests (impact)
 	failures = "✗",
 	failure = "✗",
+	-- changed functions without a test (nf-fa-warning, nf-fa-info_circle)
+	warnings = vim.fn.nr2char(0xF071),
+	info = vim.fn.nr2char(0xF05A),
 }
 
 -- default = true: a colorscheme or the user can override any of these
@@ -91,6 +94,8 @@ local links = {
 	WayfinderUnresolved = "DiagnosticWarn",
 	WayfinderFailures = "DiagnosticError",
 	WayfinderFailure = "DiagnosticError",
+	WayfinderWarnings = "DiagnosticWarn",
+	WayfinderInfo = "DiagnosticInfo",
 	WayfinderCycle = "DiagnosticHint",
 	WayfinderDetail = "Comment",
 	WayfinderBadge = "DiagnosticInfo",
@@ -98,6 +103,8 @@ local links = {
 	WayfinderGuide = "NonText",
 	WayfinderWhere = "NonText",
 	WayfinderPath = "Title",
+	WayfinderDiffNew = "DiffAdd",
+	WayfinderDiffOld = "DiffDelete",
 	WayfinderHoverCode = "@markup.raw",
 	WayfinderHoverLink = "@markup.link",
 	-- many colorschemes give CursorLine the float background, which hides the
@@ -179,6 +186,7 @@ local help = {
 		{ "back", "back to the view before" },
 		{ "callers", "who calls the function (language server)" },
 		{ "test", "impact: run the tests the changes reach" },
+		{ "diff", "impact: show / hide what changed in the code" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -230,6 +238,7 @@ local help = {
 		{ "back", "back to the view before" },
 		{ "callers", "who calls the function (language server)" },
 		{ "test", "impact: run the tests the changes reach" },
+		{ "diff", "impact: show / hide what changed in the code" },
 		{ "parent", "up to the entry it belongs to" },
 		{ "info", "show the full entry" },
 		{ "details", "details: full / compact lines" },
@@ -1095,10 +1104,11 @@ function M.open(doc, opts)
 	end
 
 	-- the location of the current entry: where it is used, for a function
-	-- listed for its use of something (refs), else where it is
+	-- listed for its use of something (refs) or for a change in it (impact),
+	-- else where it is
 	local function current_loc()
 		local node = tree:get_node()
-		local loc = node and (node.item.use or node.item.loc)
+		local loc = node and (node.item.use or node.item.change or node.item.loc)
 		if not loc then
 			vim.notify("wayfinder: no location for this entry", vim.log.levels.WARN)
 		end
@@ -1106,7 +1116,30 @@ function M.open(doc, opts)
 		return loc
 	end
 
-	local function place(win, loc)
+	-- what changed since the commit an impact compares with
+	local changes = opts.base and require("wayfinder.diff").new(opts.base) or nil
+	local place
+	local function show_changes(win, loc)
+		if not changes then
+			return
+		end
+
+		local buf = vim.api.nvim_win_get_buf(win)
+		changes.old(loc.file, function(before)
+			if h.is_closed() or not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= buf then
+				return
+			end
+
+			changes.mark(buf, win, before)
+			-- the old lines move what is below them; not under a cursor that
+			-- has moved on
+			if vim.api.nvim_win_get_cursor(win)[1] == loc.line then
+				place(win, loc)
+			end
+		end)
+	end
+
+	function place(win, loc)
 		pcall(vim.api.nvim_win_set_cursor, win, { loc.line, math.max(loc.col - 1, 0) })
 		vim.api.nvim_win_call(win, function()
 			vim.cmd("normal! zz")
@@ -1132,6 +1165,10 @@ function M.open(doc, opts)
 		vim.api.nvim_set_current_win(win)
 		vim.cmd.edit(vim.fn.fnameescape(loc.file))
 		place(win, loc)
+		if preview then
+			show_changes(win, loc)
+		end
+
 		if preview and back and vim.api.nvim_win_is_valid(back) then
 			vim.api.nvim_set_current_win(back)
 		end
@@ -1249,6 +1286,37 @@ function M.open(doc, opts)
 			local ro = vim.bo[buf].readonly and " [RO]" or ""
 			pcall(function()
 				h.code_popup.border:set_text("top", (" %s:%d%s "):format(rel, loc.line, ro), "center")
+			end)
+			show_changes(cw, loc)
+		end
+
+		-- a deleted declaration: the file as it was, in a buffer of its own
+		local old_buf
+		local function show_old(node)
+			local at = node.item.old
+			changes.old(at.file, function(before)
+				local cw = h.code_win()
+				if h.is_closed() or not cw or tree:get_node() ~= node then
+					return
+				end
+
+				if not (old_buf and vim.api.nvim_buf_is_valid(old_buf)) then
+					old_buf = vim.api.nvim_create_buf(false, true)
+				end
+
+				changes.mark_deleted(old_buf, at, before)
+				vim.api.nvim_win_set_buf(cw, old_buf)
+				-- its colours, without a filetype: no language server for it
+				local ft = vim.filetype.match({ filename = at.file })
+				pcall(vim.treesitter.start, old_buf, ft and vim.treesitter.language.get_lang(ft))
+				vim.wo[cw].number = true
+				vim.wo[cw].cursorline = true
+				vim.wo[cw].winhighlight = "CursorLine:WayfinderCursorLine"
+				place(cw, { line = at.line, col = 1 })
+				pcall(function()
+					local rel = vim.fn.fnamemodify(at.file, ":~:.")
+					h.code_popup.border:set_text("top", (" deleted · %s:%d "):format(rel, at.line), "center")
+				end)
 			end)
 		end
 
@@ -1429,7 +1497,9 @@ function M.open(doc, opts)
 			end
 
 			if v.mode ~= "objects" and node.item.loc then
-				show(node.item.use or node.item.loc)
+				show(node.item.use or node.item.change or node.item.loc)
+			elseif v.mode ~= "objects" and node.item.old and changes then
+				show_old(node)
 			end
 		end
 
@@ -1504,6 +1574,8 @@ function M.open(doc, opts)
 			if loc then
 				show(loc)
 				vim.api.nvim_set_current_win(h.code_win())
+			elseif old_buf and vim.api.nvim_win_get_buf(h.code_win()) == old_buf then
+				vim.api.nvim_set_current_win(h.code_win())
 			end
 		end
 
@@ -1519,6 +1591,10 @@ function M.open(doc, opts)
 		function v.open()
 			local file, pos
 			if vim.api.nvim_get_current_win() == h.code_win() then
+				if vim.api.nvim_get_current_buf() == old_buf then
+					return vim.notify("wayfinder: this code is deleted: there is no file to open", vim.log.levels.INFO)
+				end
+
 				file = vim.api.nvim_buf_get_name(0)
 				pos = vim.api.nvim_win_get_cursor(0)
 			else
@@ -2371,6 +2447,17 @@ function M.open(doc, opts)
 		test = function()
 			require("wayfinder.testrun").run(v, opts.bin, opts.root)
 		end,
+		diff = function()
+			if not changes then
+				return vim.notify("wayfinder: only the impact view shows what changed", vim.log.levels.INFO)
+			end
+
+			changes.on = not changes.on
+			changes.clear()
+			if changes.on then
+				v.jump(true)
+			end
+		end,
 		info = v.show,
 		search = v.search,
 		details = v.toggle_details,
@@ -2388,6 +2475,9 @@ function M.open(doc, opts)
 		once = true,
 		callback = function()
 			require("wayfinder.testrun").stop(v)
+			if changes then
+				changes.clear()
+			end
 		end,
 	})
 
@@ -2399,6 +2489,11 @@ function M.open(doc, opts)
 		expand_to(tree:get_nodes(), opts.expand or 0)
 		tree:render()
 		opts.module = new.module or opts.module
+		if changes then
+			changes.clear()
+		end
+
+		changes = new.base and require("wayfinder.diff").new(new.base) or nil
 		if title and float then
 			pcall(function()
 				h.tree_popup.border:set_text("top", " wayfinder: " .. title .. " ", "center")

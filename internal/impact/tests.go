@@ -17,7 +17,7 @@ type Tests struct {
 	Base     string     `json:"base"`  // the commit the branch left it at
 	Changed  []Func     `json:"changed"`
 	Tests    []TestFunc `json:"tests"`
-	Untested []Func     `json:"untested"`
+	Untested []Untested `json:"untested"`
 	// what runs Tests, in Root; empty without any
 	Command  string   `json:"command"`
 	Limits   string   `json:"limits"`
@@ -34,6 +34,14 @@ type Func struct {
 	File    string `json:"file,omitempty"`
 	Line    int    `json:"line,omitempty"`
 	Change  string `json:"change,omitempty"` // new, modified or deleted
+}
+
+// Untested is a changed function no test reaches: a warning, or only info
+// where that matters less, and why.
+type Untested struct {
+	Func
+	Level string `json:"level"`         // warning or info
+	Why   string `json:"why,omitempty"` // unexported, getter or setter
 }
 
 // TestFunc is a test that reaches a change, and how.
@@ -62,7 +70,7 @@ func LoadTests(ctx context.Context, dir, ref string) (*Tests, error) {
 
 	out := &Tests{
 		Module: a.module, Root: a.root, Since: a.since.ref, Base: a.since.base, Limits: limits, Warnings: a.warnings,
-		Changed: []Func{}, Tests: []TestFunc{}, Untested: []Func{},
+		Changed: []Func{}, Tests: []TestFunc{}, Untested: []Untested{},
 	}
 	if a.graph == nil {
 		return out, nil
@@ -76,8 +84,16 @@ func LoadTests(ctx context.Context, dir, ref string) (*Tests, error) {
 
 	r := a.reached()
 	for _, f := range r.untested {
-		out.Untested = append(out.Untested, a.describe(f))
+		u := Untested{Func: a.describe(f), Level: "warning", Why: f.minor()}
+		if u.Why != "" {
+			u.Level = "info"
+		}
+
+		out.Untested = append(out.Untested, u)
 	}
+
+	// the warnings first
+	sort.SliceStable(out.Untested, func(i, j int) bool { return out.Untested[i].Why == "" && out.Untested[j].Why != "" })
 
 	var tests []*fn
 	for k := range r.tests {

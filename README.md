@@ -182,14 +182,17 @@ works with any language server, not only gopls. The title shows the way
 back and where the definition is, and the float is as high as the
 definition.
 
-![The impact of a change: three tests reach it, and after a run all three show as failed](docs/images/impact.png)
+![The impact of a change: the old line above the new one, the three tests that reach it, failed, and two new functions without a test](docs/images/impact.png)
 
 **The impact** (`:Wayfinder impact`) of this branch: the functions, types,
 variables and constants changed since it left the default branch
 (uncommitted changes included), new, modified or deleted; the module's
 functions that reach them; the commands whose handlers do, with the way
 down (`app run via run → Load → ModuleRoot`); the tests that reach them;
-and the changed functions no test reaches. `:Wayfinder impact v0.1.0`
+and the changed functions no test reaches: exported ones as a warning,
+unexported ones, getters and setters as info. The code pane shows what
+changed: new lines marked in the file, the old ones above them (`d` hides
+them), and a deleted function as it was. `:Wayfinder impact v0.1.0`
 compares with any ref instead. `→` is a call; `⇢` is what may reach the
 change: a call through an interface, a function passed on (a handler, a
 callback), or a use of a type, variable or constant. `t` runs the tests
@@ -230,6 +233,7 @@ In the tree:
 | `<C-o>` | back to the view before |
 | `gr` | who calls the function (gopls) |
 | `t` | in the impact view: run the tests the changes reach |
+| `d` | in the impact view: show or hide what changed in the code |
 | `K` | the full entry |
 | `/` | find any loaded entry: command names first, then functions and packages, descriptions, flags and env vars |
 | `O` | right pane: code, objects above the code, objects |
@@ -401,7 +405,8 @@ when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
 
 ```md
 After changing Go code, run `wayfinder-go tests --run` and fix what fails.
-Consider a test for each function under `untested`. It can miss tests, so
+Consider a test for each function under `untested` with level `warning`;
+level `info` is worth a look. It can miss tests, so
 run `go test ./...` before you finish.
 ```
 

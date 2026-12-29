@@ -11,6 +11,8 @@ type Doc struct {
 	Module   string   `json:"module"`
 	Roots    []*Node  `json:"roots"`
 	Warnings []string `json:"warnings,omitempty"`
+	// the commit an impact compares with: what changed files were there
+	Base string `json:"base,omitempty"`
 }
 
 // Node is one entry of a tree.
@@ -33,8 +35,12 @@ type Node struct {
 	More []*Node `json:"more,omitempty"`
 	// an interface or one of its methods: what opens below it are its
 	// implementations, which the viewer asks gopls for
-	Interface bool    `json:"interface,omitempty"`
-	Children  []*Node `json:"children,omitempty"`
+	Interface bool `json:"interface,omitempty"`
+	// the first line that changed in it: where to look first
+	Change *Loc `json:"change,omitempty"`
+	// where it was at the document's base, for one that is gone since
+	Old      *Old    `json:"old,omitempty"`
+	Children []*Node `json:"children,omitempty"`
 }
 
 // Loc is a source position; Line and Col count from 1.
@@ -42,6 +48,13 @@ type Loc struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Col  int    `json:"col"`
+}
+
+// Old is where a deleted declaration was: its first and last line.
+type Old struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	End  int    `json:"end"`
 }
 
 // At converts a position, returning nil when it is unknown.

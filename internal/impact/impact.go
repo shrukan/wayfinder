@@ -50,6 +50,9 @@ type fn struct {
 	marks  []string
 	start  int // the lines of the declaration
 	end    int
+	// a method that only returns or sets a field
+	accessor bool
+	old      *tree.Old // where it was, once deleted
 }
 
 // runs tells whether go test runs f without being asked for benchmarks.
@@ -158,7 +161,7 @@ func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
 		return nil, err
 	}
 
-	out := &tree.Doc{View: "impact", Module: a.module, Roots: []*tree.Node{}, Warnings: a.warnings}
+	out := &tree.Doc{View: "impact", Module: a.module, Roots: []*tree.Node{}, Warnings: a.warnings, Base: a.since.full}
 	head := sinceNode(a.since, a.files)
 	out.Roots = append(out.Roots, head)
 	if a.graph == nil {
@@ -356,6 +359,8 @@ func newFn(p *packages.Package, fd *ast.FuncDecl, key, rel string) *fn {
 		method: fd.Recv != nil,
 		start:  start.Line,
 		end:    end.Line,
+
+		accessor: isAccessor(fd),
 	}
 	if strings.HasSuffix(start.Filename, "_test.go") && fd.Recv == nil {
 		f.test = isTest(fd.Name.Name)
@@ -378,6 +383,7 @@ const (
 type changedFn struct {
 	*fn
 	how string
+	at  *tree.Loc // a modified one: its first changed line
 }
 
 // changedFns are the declarations the changed lines fall in, new or modified
@@ -391,32 +397,31 @@ func changedFns(ctx context.Context, g *graph, files map[string]*change, root, t
 
 	var out, gone []*changedFn
 	for file, c := range files {
-		before := map[string]bool{}
+		before := map[string]*tree.Old{}
 		if !c.added {
-			for _, name := range declared(atBase(ctx, top, base, c.rel)) {
-				before[name] = true
-			}
+			before = declared(atBase(ctx, top, base, c.rel), file)
 		}
 
 		now := map[string]bool{}
 		for _, f := range byFile[file] {
 			now[f.title()] = true
-			if !c.added && !touched(c.lines, f.start, f.end) {
+			first := touched(c.lines, f.start, f.end)
+			if !c.added && first == 0 {
 				continue
 			}
 
-			how := modified
-			if !before[f.title()] {
-				how = added
+			if before[f.title()] == nil {
+				out = append(out, &changedFn{fn: f, how: added})
+				continue
 			}
 
-			out = append(out, &changedFn{fn: f, how: how})
+			out = append(out, &changedFn{fn: f, how: modified, at: &tree.Loc{File: file, Line: first, Col: 1}})
 		}
 
-		for name := range before {
+		for name, old := range before {
 			if !now[name] {
 				rel, _ := filepath.Rel(root, filepath.Dir(file))
-				gone = append(gone, &changedFn{fn: &fn{name: name, pkg: filepath.ToSlash(rel), key: file + ":" + name}, how: removed})
+				gone = append(gone, &changedFn{fn: &fn{name: name, pkg: filepath.ToSlash(rel), key: file + ":" + name, old: old}, how: removed})
 			}
 		}
 	}
@@ -426,40 +431,46 @@ func changedFns(ctx context.Context, g *graph, files map[string]*change, root, t
 	return out, gone
 }
 
-func touched(lines map[int]bool, start, end int) bool {
-	for l := range lines {
-		if l >= start && l <= end {
-			return true
+// touched is the first of lines between start and end, or 0.
+func touched(lines map[int]bool, start, end int) int {
+	for l := start; l <= end; l++ {
+		if lines[l] {
+			return l
 		}
 	}
 
-	return false
+	return 0
 }
 
-// declared is what a file declares, by title.
-func declared(src []byte) []string {
+// declared is what a file declares and where, by title.
+func declared(src []byte, file string) map[string]*tree.Old {
 	if src == nil {
 		return nil
 	}
 
-	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
 		return nil
 	}
 
-	var out []string
+	out := map[string]*tree.Old{}
+	add := func(title string, n ast.Node) {
+		out[title] = &tree.Old{File: file, Line: fset.Position(n.Pos()).Line, End: fset.Position(n.End()).Line}
+	}
+
 	for _, d := range f.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok {
-			out = append(out, pkgview.FuncName(fd))
+			add(pkgview.FuncName(fd), fd)
 			continue
 		}
 
 		for _, spec := range d.(*ast.GenDecl).Specs {
 			switch spec := spec.(type) {
 			case *ast.TypeSpec:
-				out = append(out, "type "+spec.Name.Name)
+				add("type "+spec.Name.Name, spec)
 			case *ast.ValueSpec:
-				out = append(out, d.(*ast.GenDecl).Tok.String()+" "+spec.Names[0].Name)
+				add(d.(*ast.GenDecl).Tok.String()+" "+spec.Names[0].Name, spec)
 			}
 		}
 	}
@@ -582,7 +593,7 @@ type reached struct {
 	callers  map[string][]string // caller → the changes it reaches
 	tests    map[string]string   // test → the way to the first change it reaches
 	ways     map[string]string   // any function → the way to the first change it reaches
-	untested []*fn
+	untested []*fn               // the changed functions no test reaches
 }
 
 func (a *analysis) reached() *reached {
@@ -637,12 +648,22 @@ func describe(a *analysis, handlers []handler) []*tree.Node {
 
 	var roots []*tree.Node
 	changedNodes := make([]*tree.Node, 0, len(ch)+len(deleted))
+	noTest := map[string]bool{}
+	for _, f := range untested {
+		noTest[f.key] = true
+	}
+
 	var all []*changedFn
 	all = append(all, ch...)
 	all = append(all, deleted...)
 	for _, c := range all {
 		n := fnNode(c.fn)
+		n.Change = c.at
 		n.Badges = append([]string{c.how}, n.Badges...)
+		if noTest[c.key] {
+			n.Badges = append(n.Badges, "untested")
+		}
+
 		changedNodes = append(changedNodes, n)
 	}
 
@@ -707,13 +728,27 @@ func describe(a *analysis, handlers []handler) []*tree.Node {
 		roots = append(roots, gr)
 	}
 
-	if len(untested) > 0 {
-		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group", Detail: noneFound}
-		for _, f := range untested {
-			gr.Children = append(gr.Children, fnNode(f))
+	// what most wants a test first; the rest is there to know, not to fix
+	warn := &tree.Node{Kind: "warnings", Detail: noneFound}
+	info := &tree.Node{Kind: "info", Detail: "unexported functions, getters and setters; " + noneFound}
+	for _, f := range untested {
+		n := fnNode(f)
+		if why := f.minor(); why != "" {
+			n.Badges = append([]string{why}, n.Badges...)
+			info.Children = append(info.Children, n)
+		} else {
+			warn.Children = append(warn.Children, n)
 		}
+	}
 
-		roots = append(roots, gr)
+	if n := len(warn.Children); n > 0 {
+		warn.Label = fmt.Sprintf("untested (%d)", n)
+		roots = append(roots, warn)
+	}
+
+	if n := len(info.Children); n > 0 {
+		info.Label = fmt.Sprintf("untested, minor (%d)", n)
+		roots = append(roots, info)
 	}
 
 	return roots
@@ -742,13 +777,13 @@ func fnNode(f *fn) *tree.Node {
 		kind = f.decl
 	}
 
-	n := &tree.Node{Label: f.name, Kind: kind, Loc: f.loc, Badges: append([]string{}, f.marks...)}
+	n := &tree.Node{Label: f.name, Kind: kind, Loc: f.loc, Badges: append([]string{}, f.marks...), Old: f.old}
 	if f.test {
 		n.Badges = append(n.Badges, "test")
 	}
 
 	if f.loc == nil {
-		// gone: nothing to open
+		// gone: only its old code can be shown
 		n.Kind = "outside"
 	}
 

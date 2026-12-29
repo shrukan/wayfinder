@@ -1994,7 +1994,11 @@ if vim.fn.executable("git") == 1 then
 	git("commit", "-q", "-m", "start")
 	local store = dir .. "/store/store.go"
 	local src = table.concat(vim.fn.readfile(store), "\n")
-	vim.fn.writefile(vim.split((src:gsub("nil, 0o644", "[]byte(k), 0o644")), "\n"), store)
+	src = src:gsub("nil, 0o644", "[]byte(k), 0o644"):gsub(
+		"func old%(%) {}",
+		"// Count is new.\nfunc Count() int { return len(few()) }\n\nfunc few() []string { return Names() }"
+	)
+	vim.fn.writefile(vim.split(src, "\n"), store)
 	vim.cmd.edit(store)
 	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
 	local v
@@ -2012,9 +2016,82 @@ if vim.fn.executable("git") == 1 then
 	if v then
 		local text = table.concat(vim.api.nvim_buf_get_lines(v.bufnr, 0, -1, false), "\n")
 		check(text:find("since main", 1, true), "impact: since where: " .. text)
-		check(text:find("changed (1 function)", 1, true), "impact: write changed: " .. text)
+		check(text:find("changed (4 functions)", 1, true), "impact: what changed: " .. text)
 		check(text:find("app run", 1, true), "impact: the command it reaches")
 		check(text:find("TestSave", 1, true), "impact: the test that reaches it")
+
+		-- what no test reaches: exported functions as a warning, the rest as info
+		check(text:find("untested (1)", 1, true), "impact: untested: " .. text)
+		check(
+			text:find("untested, minor (1)", 1, true) and text:find("[unexported]", 1, true),
+			"impact: minor: " .. text
+		)
+
+		-- the code pane shows what changed: the new line marked in the file,
+		-- the old one above it; d hides and shows it
+		local ns = require("wayfinder.diff").ns
+		local function marks()
+			local out = { new = {}, old = {} }
+			for _, m in ipairs(vim.api.nvim_buf_get_extmarks(vim.fn.bufnr(store), ns, 0, -1, { details = true })) do
+				if m[4].line_hl_group then
+					out.new[#out.new + 1] = vim.api.nvim_buf_get_lines(vim.fn.bufnr(store), m[2], m[2] + 1, false)[1]
+				end
+
+				for _, l in ipairs(m[4].virt_lines or {}) do
+					out.old[#out.old + 1] = vim.trim(l[1][1])
+				end
+			end
+
+			return out
+		end
+
+		local function select(entry)
+			vim.api.nvim_set_current_win(v.winid())
+			vim.api.nvim_win_set_cursor(v.winid(), { line_of(v.bufnr, entry), 0 })
+			v.preview()
+		end
+
+		select("write [modified]")
+		vim.wait(5000, function()
+			return #marks().new > 0
+		end)
+		local first = vim.api.nvim_win_get_cursor(v.code_win())[1]
+		check(
+			vim.api.nvim_buf_get_lines(vim.fn.bufnr(store), first - 1, first, false)[1]:find("[]byte(k)", 1, true),
+			"impact diff: at the first change: " .. first
+		)
+		local m = marks()
+		check(
+			vim.tbl_contains(m.old, "return os.WriteFile(k, nil, 0o644)"),
+			"impact diff: the old line: " .. vim.inspect(m)
+		)
+		check(
+			vim.tbl_contains(m.new, "\treturn os.WriteFile(k, []byte(k), 0o644)"),
+			"impact diff: the new line: " .. vim.inspect(m)
+		)
+		check(not vim.tbl_contains(m.new, "package store"), "impact diff: only what changed: " .. vim.inspect(m))
+		vim.api.nvim_feedkeys("d", "x", false)
+		check(#marks().new == 0 and #marks().old == 0, "impact diff: d hides it")
+		vim.api.nvim_feedkeys("d", "x", false)
+		check(#marks().new > 0, "impact diff: d shows it again")
+
+		-- a deleted function: its old code, which is no file to open
+		select("old [deleted]")
+		local shown_buf
+		vim.wait(5000, function()
+			shown_buf = vim.api.nvim_win_get_buf(v.code_win())
+			return shown_buf ~= vim.fn.bufnr(store)
+		end)
+		local at_old = vim.api.nvim_win_get_cursor(v.code_win())[1]
+		check(
+			vim.api.nvim_buf_get_lines(shown_buf, at_old - 1, at_old, false)[1] == "func old() {}",
+			"impact diff: the deleted function"
+		)
+		v.focus_code()
+		notes = {}
+		v.open()
+		check(not v.is_closed() and table.concat(notes, " "):find("deleted", 1, true), "impact diff: nothing to open")
+		v.focus_tree()
 
 		-- t runs the tests that reach the changes, and shows how they went
 		local function shown()
@@ -2065,7 +2142,10 @@ if vim.fn.executable("git") == 1 then
 			shown():find("[passed]", 1, true) and not shown():find("failures", 1, true),
 			"impact t: again: " .. shown()
 		)
+		select("write [modified]")
 		v.close()
+		vim.wait(200)
+		check(#marks().new == 0 and #marks().old == 0, "impact diff: gone with the view")
 	end
 
 	-- the refs it can compare with, from the repository
