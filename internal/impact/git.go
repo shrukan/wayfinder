@@ -90,18 +90,22 @@ func changes(ctx context.Context, top, ref string) (map[string]*change, *since, 
 		s.commits, _ = strconv.Atoi(strings.TrimSpace(n))
 	}
 
-	diff, err := git(ctx, top, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", mb, "--", "*.go")
+	diff, err := git(ctx, top, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", mb, "--", "*.go")
 	if err != nil {
 		return nil, nil, err
 	}
 
 	out := parseDiff(top, diff)
-	untracked, err := git(ctx, top, "ls-files", "--others", "--exclude-standard", "--", "*.go")
+	untracked, err := git(ctx, top, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
 	if err != nil {
 		return nil, nil, err
 	}
 
-	for _, rel := range strings.Fields(untracked) {
+	for _, rel := range strings.Split(untracked, "\x00") {
+		if rel == "" {
+			continue
+		}
+
 		out[filepath.Join(top, rel)] = &change{lines: map[int]bool{}, added: true, rel: rel}
 	}
 
@@ -120,9 +124,9 @@ func parseDiff(top, diff string) map[string]*change {
 		line := sc.Text()
 		switch {
 		case strings.HasPrefix(line, "--- "):
-			oldPath = strings.TrimPrefix(strings.TrimPrefix(line, "--- "), "a/")
+			oldPath = diffPath(line, "--- ", "a/")
 		case strings.HasPrefix(line, "+++ "):
-			newPath := strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
+			newPath := diffPath(line, "+++ ", "b/")
 			cur = &change{lines: map[int]bool{}}
 			switch {
 			case newPath == "/dev/null":
@@ -150,6 +154,13 @@ func parseDiff(top, diff string) map[string]*change {
 	}
 
 	return out
+}
+
+// diffPath is the path of a "--- a/…" or "+++ b/…" line; git ends one that
+// has a space with a tab.
+func diffPath(line, marker, side string) string {
+	path := strings.TrimSuffix(strings.TrimPrefix(line, marker), "\t")
+	return strings.TrimPrefix(path, side)
 }
 
 // hunkNew reads the new side of a hunk header, "@@ -a,b +c,d @@".

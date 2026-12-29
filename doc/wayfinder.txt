@@ -130,7 +130,8 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     up the static calls), commands (whose handlers reach them, with the
     way down), tests (that reach them) and untested (changed, no test
     reaches them). Calls through interfaces and function values are not
-    followed. Read anew each time it opens.
+    followed, so an untested function may still be tested through one. Read
+    anew each time it opens.
 
                                                              *wayfinder-peek*
 :Wayfinder peek [type]

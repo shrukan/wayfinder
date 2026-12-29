@@ -32,6 +32,10 @@ import (
 // maxReached is how many reached functions are listed; beyond, a count.
 const maxReached = 200
 
+// staticOnly qualifies the untested group: a test may still reach them in
+// a way that is not followed.
+const staticOnly = "no test calls them directly or through static calls; calls through interfaces and function values are not followed"
+
 // fn is one function declared in the module, by where its name is.
 type fn struct {
 	key    string // file:line of the name
@@ -553,7 +557,7 @@ func describe(g *graph, ch, deleted []*changedFn, handlers []handler) []*tree.No
 
 	if len(untested) > 0 {
 		sortFns(untested)
-		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group"}
+		gr := &tree.Node{Label: fmt.Sprintf("untested (%d)", len(untested)), Kind: "group", Detail: staticOnly}
 		for _, f := range untested {
 			gr.Children = append(gr.Children, fnNode(f))
 		}

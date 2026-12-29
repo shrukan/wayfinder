@@ -16,6 +16,6 @@ commands (1) [group]
   app run [command] via run → key @main.go:25
 tests (1) [group]
   TestSave [func] TestSave → Save → write {test} @store/store_test.go:5
-untested (2) [group]
+untested (2) [group] no test calls them directly or through static calls; calls through interfaces and function values are not followed
   key [func] @main.go:34
   Count [func] @store/store.go:17

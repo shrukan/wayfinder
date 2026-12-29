@@ -98,6 +98,48 @@ func TestNoChanges(t *testing.T) {
 	}
 }
 
+// names with spaces and other letters than ASCII, tracked and not
+func TestFileNames(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run(t, dir, "init", "-q", "-b", "main")
+	write("a b.go", "package x\n")
+	write("größe.go", "package x\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "start")
+	write("a b.go", "package x\n\nfunc A() {}\n")
+	write("größe.go", "package x\n\nfunc G() {}\n")
+	write("new file.go", "package x\n")
+	write("neue größe.go", "package x\n")
+
+	got, _, err := changes(context.Background(), dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, added := range map[string]bool{"a b.go": false, "größe.go": false, "new file.go": true, "neue größe.go": true} {
+		c := got[filepath.Join(dir, name)]
+		if c == nil || c.rel != name || c.added != added {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+
+	if len(got) != 4 {
+		t.Errorf("%d files, want 4: %v", len(got), got)
+	}
+}
+
 func render(b *strings.Builder, n *tree.Node, depth int, dir string) {
 	fmt.Fprintf(b, "%s%s [%s]", strings.Repeat("  ", depth), n.Label, n.Kind)
 	if n.Detail != "" {
