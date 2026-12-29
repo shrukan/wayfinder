@@ -12,14 +12,29 @@ import (
 	"strings"
 )
 
-// change is what happened to one Go file since the base: the lines of the
+// change is what happened to one file since the base: the lines of the
 // file as it is now that are new or changed, and whether the whole file is
 // new or gone.
 type change struct {
 	lines   map[int]bool
 	added   bool // not in the base
 	deleted bool // in the base, not now
+	binary  bool
 	rel     string
+	// how many lines hunks take away: all of them, for a deleted file
+	oldLines int
+}
+
+// first is the first changed line, or 0.
+func (c *change) first() int {
+	out := 0
+	for l := range c.lines {
+		if out == 0 || l < out {
+			out = l
+		}
+	}
+
+	return out
 }
 
 // since is what the comparison runs against: the ref named or found, the
@@ -64,7 +79,7 @@ func defaultBranch(ctx context.Context, top string) (string, error) {
 	return "", errors.New("no default branch (no origin/HEAD, main or master): name the base, as `impact <ref>`")
 }
 
-// changes are the Go files that differ from where HEAD left ref, the
+// changes are the files that differ from where HEAD left ref, the
 // changes not committed yet included, and files not tracked yet; keyed by
 // absolute path.
 func changes(ctx context.Context, top, ref string) (map[string]*change, *since, error) {
@@ -90,23 +105,49 @@ func changes(ctx context.Context, top, ref string) (map[string]*change, *since, 
 		s.commits, _ = strconv.Atoi(strings.TrimSpace(n))
 	}
 
-	diff, err := git(ctx, top, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", mb, "--", "*.go")
+	diff, err := git(ctx, top, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", mb)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	out := parseDiff(top, diff)
-	untracked, err := git(ctx, top, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
+	bin, err := binaries(ctx, top, mb)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// every file, also those whose diff shows no lines: binary, empty, or of
+	// another mode
+	status, err := git(ctx, top, "diff", "--name-status", "-z", "--no-ext-diff", "--no-renames", mb)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	fields := strings.Split(status, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		how, rel := fields[i], fields[i+1]
+		c := out[filepath.Join(top, rel)]
+		if c == nil {
+			c = &change{lines: map[int]bool{}, rel: rel}
+			out[filepath.Join(top, rel)] = c
+		}
+
+		c.added, c.deleted, c.binary = how == "A", how == "D", bin[rel]
+	}
+
+	untracked, err := git(ctx, top, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, nil, err
 	}
 
 	for _, rel := range strings.Split(untracked, "\x00") {
-		if rel == "" {
+		// a directory is a repository of its own
+		if rel == "" || strings.HasSuffix(rel, "/") {
 			continue
 		}
 
-		out[filepath.Join(top, rel)] = &change{lines: map[int]bool{}, added: true, rel: rel}
+		name := filepath.Join(top, rel)
+		out[name] = &change{lines: map[int]bool{}, added: true, binary: looksBinary(name), rel: rel}
 	}
 
 	return out, s, nil
@@ -118,10 +159,19 @@ func parseDiff(top, diff string) map[string]*change {
 	out := map[string]*change{}
 	var cur *change
 	var oldPath string
+	inHunk := 0 // lines of the hunk still to come: they may look like headers
 	sc := bufio.NewScanner(strings.NewReader(diff))
 	sc.Buffer(make([]byte, 1024*1024), 64*1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
+		if inHunk > 0 {
+			if strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") {
+				inHunk--
+			}
+
+			continue
+		}
+
 		switch {
 		case strings.HasPrefix(line, "--- "):
 			oldPath = diffPath(line, "--- ", "a/")
@@ -139,7 +189,10 @@ func parseDiff(top, diff string) map[string]*change {
 
 			out[filepath.Join(top, cur.rel)] = cur
 		case strings.HasPrefix(line, "@@ ") && cur != nil:
-			start, count := hunkNew(line)
+			_, gone := hunkSide(line, 1)
+			start, count := hunkSide(line, 2)
+			inHunk = gone + count
+			cur.oldLines += gone
 			if count == 0 {
 				// lines removed after start: the code now at start+1 was
 				// next to them
@@ -163,14 +216,15 @@ func diffPath(line, marker, side string) string {
 	return strings.TrimPrefix(path, side)
 }
 
-// hunkNew reads the new side of a hunk header, "@@ -a,b +c,d @@".
-func hunkNew(header string) (start, count int) {
+// hunkSide reads one side of a hunk header, "@@ -a,b +c,d @@": 1 is the old
+// one, 2 the new.
+func hunkSide(header string, side int) (start, count int) {
 	fields := strings.Fields(header)
 	if len(fields) < 3 {
 		return 0, 0
 	}
 
-	spec := strings.TrimPrefix(fields[2], "+")
+	spec := fields[side][1:]
 	count = 1
 	if i := strings.IndexByte(spec, ','); i >= 0 {
 		count, _ = strconv.Atoi(spec[i+1:])

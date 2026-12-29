@@ -93,7 +93,7 @@ func TestNoChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(doc.Roots) != 1 || !strings.HasPrefix(doc.Roots[0].Label, "no Go changes in the module since main") {
+	if len(doc.Roots) != 1 || !strings.HasPrefix(doc.Roots[0].Label, "no changes since main") {
 		t.Errorf("roots = %+v", doc.Roots)
 	}
 }

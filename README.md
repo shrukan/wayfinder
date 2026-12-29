@@ -189,6 +189,10 @@ with any ref.
   failures at the line that failed.
 - **Untested**: the changed functions no test reaches, exported ones as a
   warning, unexported ones, getters and setters as info.
+- **Other files**: everything else that changed, Markdown included, with its
+  old and new lines. A file built in with `//go:embed` leads to the tests
+  that reach its variable, one in `testdata/` to the tests of its package. A
+  change of `go.mod` or `go.sum` asks for the full suite.
 
 ### References
 
@@ -373,7 +377,8 @@ wayfinder-go tests              # since the default branch, uncommitted changes 
 wayfinder-go tests --run main   # since a ref, and run them
 ```
 
-It prints JSON: what changed, the tests that reach it and how,
+It prints JSON: what changed (`files` for what is not Go code), the tests
+that reach it and how, `full_suite` when picked tests are not enough,
 the changed functions no test reaches, and the `go test` command; with
 `--run` also how each test went and what the failures said, exiting with 1
 when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
@@ -381,7 +386,7 @@ when one failed. For an agent, a few lines in the project's `AGENTS.md` do:
 ```md
 After changing Go code, run `wayfinder-go tests --run` and fix what fails.
 Consider a test for each function under `untested` with level `warning`;
-level `info` is worth a look. It can miss tests, so
+level `info` is worth a look. Do what `full_suite` says. It can miss tests, so
 run `go test ./...` before you finish.
 ```
 

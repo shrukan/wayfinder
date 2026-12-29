@@ -65,6 +65,8 @@ type graph struct {
 	// declaration → what reaches it: true for a call, false for what may:
 	// through an interface, or by using it
 	callers map[string]map[string]bool
+	files   map[string]bool // the Go files read
+	embeds  []embed
 }
 
 // add records a call.
@@ -103,7 +105,8 @@ func (f *fn) title() string {
 type analysis struct {
 	root, module string
 	since        *since
-	files        int // Go files of the module that changed
+	files        int     // Go files of the module that changed
+	others       []*file // the other files that did
 	graph        *graph
 	warnings     []string
 	changed      []*changedFn
@@ -132,24 +135,24 @@ func analyze(ctx context.Context, dir, ref string) (*analysis, error) {
 		return nil, err
 	}
 
-	inModule := map[string]*change{}
-	for file, c := range changed {
+	a := &analysis{root: root, module: pg.Module, since: s}
+	for file := range changed {
 		if strings.HasPrefix(file, root+string(filepath.Separator)) {
-			inModule[file] = c
+			a.graph, a.warnings, err = load(ctx, root, pg.Module)
+			if err != nil {
+				return nil, err
+			}
+
+			break
 		}
 	}
 
-	a := &analysis{root: root, module: pg.Module, since: s, files: len(inModule)}
-	if len(inModule) == 0 {
-		return a, nil
+	code, others := sortFiles(changed, root, a.graph)
+	a.files, a.others = len(code), others
+	if a.graph != nil {
+		a.changed, a.deleted = changedFns(ctx, a.graph, code, root, top, s.full)
 	}
 
-	a.graph, a.warnings, err = load(ctx, root, pg.Module)
-	if err != nil {
-		return nil, err
-	}
-
-	a.changed, a.deleted = changedFns(ctx, a.graph, inModule, root, top, s.full)
 	return a, nil
 }
 
@@ -162,10 +165,16 @@ func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
 	}
 
 	out := &tree.Doc{View: "impact", Module: a.module, Roots: []*tree.Node{}, Warnings: a.warnings, Base: a.since.full}
-	head := sinceNode(a.since, a.files)
+	head := sinceNode(a.since, a.files, len(a.others))
 	out.Roots = append(out.Roots, head)
+	if a.files+len(a.others) == 0 {
+		head.Label = fmt.Sprintf("no changes since %s (%s)", a.since.ref, a.since.base)
+		return out, nil
+	}
+
 	if a.graph == nil {
-		head.Label = fmt.Sprintf("no Go changes in the module since %s (%s)", a.since.ref, a.since.base)
+		// all of them outside the module
+		out.Roots = append(out.Roots, filesNode(a.others))
 		return out, nil
 	}
 
@@ -173,13 +182,18 @@ func Load(ctx context.Context, dir, ref string) (*tree.Doc, error) {
 	return out, nil
 }
 
-func sinceNode(s *since, files int) *tree.Node {
+func sinceNode(s *since, files, others int) *tree.Node {
 	label := fmt.Sprintf("since %s at %s", s.ref, s.base)
 	if s.commits > 0 {
 		label += fmt.Sprintf(" · %d commit%s", s.commits, plural(s.commits))
 	}
 
-	label += fmt.Sprintf(" · %d Go file%s changed", files, plural(files))
+	label += fmt.Sprintf(" · %d Go file%s", files, plural(files))
+	if others > 0 {
+		label += fmt.Sprintf(" and %d other%s", others, plural(others))
+	}
+
+	label += " changed"
 	return &tree.Node{Label: label, Kind: "outside"}
 }
 
@@ -206,7 +220,8 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 		return nil, nil, fmt.Errorf("load packages: %w", err)
 	}
 
-	g := &graph{fns: map[string]*fn{}, callers: map[string]map[string]bool{}}
+	g := &graph{fns: map[string]*fn{}, callers: map[string]map[string]bool{}, files: map[string]bool{}}
+	embedSeen := map[string]bool{}
 	var warnings []string
 	seenErr := map[string]bool{}
 	through := &ifaces{calls: map[string]*ifaceCall{}}
@@ -250,7 +265,17 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 
 		rel := relPkg(strings.TrimSuffix(p.PkgPath, "_test"), module)
 		for _, f := range p.Syntax {
+			g.files[p.Fset.Position(f.Package).Filename] = true
 			for _, d := range f.Decls {
+				if gd, ok := d.(*ast.GenDecl); ok {
+					for _, e := range embeds(p, gd) {
+						if !embedSeen[e.key] {
+							embedSeen[e.key] = true
+							g.embeds = append(g.embeds, e)
+						}
+					}
+				}
+
 				// a package's files come again in its test variant: the
 				// first reading is enough, the calls are the same
 				if fd, ok := d.(*ast.FuncDecl); ok {
@@ -604,9 +629,11 @@ func (a *analysis) reached() *reached {
 	}
 
 	r := &reached{callers: map[string][]string{}, tests: map[string]string{}, ways: map[string]string{}}
-	for _, c := range a.changed {
-		next := reach(g, c.key)
-		hasTest := c.test
+	// follow notes what reaches from, which stands for the change title; tail
+	// is the rest of the way to it. It returns the tests.
+	follow := func(from, title, tail string) []string {
+		next := reach(g, from)
+		var tests []string
 		for k := range next {
 			f := g.fns[k]
 			if f == nil {
@@ -614,19 +641,54 @@ func (a *analysis) reached() *reached {
 			}
 
 			if r.ways[k] == "" {
-				r.ways[k] = via(g, next, k)
+				r.ways[k] = via(g, next, k) + tail
 			}
 
-			hasTest = hasTest || f.runs()
+			if f.runs() {
+				tests = append(tests, k)
+			}
+
 			if f.test {
 				r.tests[k] = r.ways[k]
-			} else if k != c.key && f.decl == "" && !changedKeys[k] {
-				r.callers[k] = append(r.callers[k], c.title())
+			} else if k != from && f.decl == "" && !changedKeys[k] {
+				r.callers[k] = append(r.callers[k], title)
 			}
 		}
 
-		if !hasTest && c.decl == "" {
+		return tests
+	}
+
+	for _, c := range a.changed {
+		if tests := follow(c.key, c.title(), ""); len(tests) == 0 && !c.test && c.decl == "" {
 			r.untested = append(r.untested, c.fn)
+		}
+	}
+
+	for _, f := range a.others {
+		tests := map[string]bool{}
+		switch f.kind {
+		case embedded:
+			var names []string
+			for _, key := range f.vars {
+				names = append(names, g.fns[key].title())
+				for _, k := range follow(key, f.path, " ⇢ "+f.path) {
+					tests[k] = true
+				}
+			}
+
+			f.noteTests("embedded by "+strings.Join(names, ", "), len(tests))
+		case testdata:
+			// any test of the package may read it
+			for k, fn := range g.fns {
+				if fn.pkg == f.testPkg() && fn.runs() {
+					tests[k] = true
+					if r.tests[k] == "" {
+						r.tests[k] = fn.name + " ⇢ " + f.path
+					}
+				}
+			}
+
+			f.noteTests("read by tests of "+f.testPkg(), len(tests))
 		}
 	}
 
@@ -667,7 +729,13 @@ func describe(a *analysis, handlers []handler) []*tree.Node {
 		changedNodes = append(changedNodes, n)
 	}
 
-	roots = append(roots, group("changed", changedNodes, all))
+	if len(all) > 0 {
+		roots = append(roots, group("changed", changedNodes, all))
+	}
+
+	if len(a.others) > 0 {
+		roots = append(roots, filesNode(a.others))
+	}
 
 	if len(reached) > 0 {
 		var fs []*fn

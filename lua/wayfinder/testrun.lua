@@ -111,7 +111,7 @@ function M.run(v, bin, root)
 			end
 
 			if #doc.tests == 0 then
-				return notify("no test found that reaches these changes", vim.log.levels.WARN)
+				return notify(doc.full_suite or "no test found that reaches these changes", vim.log.levels.WARN)
 			end
 
 			show(v, doc)
@@ -120,6 +120,9 @@ function M.run(v, bin, root)
 				"tests: " .. summary(doc.run) .. (failed > 0 and doc.run.failed == 0 and ", a package failed" or ""),
 				failed > 0 and vim.log.levels.ERROR or nil
 			)
+			if doc.full_suite then
+				notify(doc.full_suite, vim.log.levels.WARN)
+			end
 		end)
 	)
 end

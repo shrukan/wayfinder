@@ -151,8 +151,14 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
     a function passed on, a method other packages call (ServeHTTP,
     String), a method a template in the Go code names, or a use of a type,
     variable or constant. Not followed: other reflection, templates in
-    files of their own, other processes, and changes outside Go code (test
-    data, embedded files, go.mod).
+    files of their own, other processes, and files that code or tests open
+    by path outside testdata.
+
+    Other files that changed, in the module and the rest of the repository,
+    are listed too, with their changes. One that `//go:embed` builds in
+    leads to the tests that reach its variable, one in testdata to the tests
+    of its package; without any it is a warning. go.mod, go.sum and go.work
+    can affect any test: then run the full suite.
 
     `t` runs the tests that reach the changes, with `go test`: each then
     says passed or failed, and failures are listed at the line that failed,

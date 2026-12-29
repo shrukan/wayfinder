@@ -16,13 +16,16 @@ type Tests struct {
 	Since    string     `json:"since"` // the ref compared with
 	Base     string     `json:"base"`  // the commit the branch left it at
 	Changed  []Func     `json:"changed"`
+	Files    []File     `json:"files"` // the changed files that are not the module's Go code
 	Tests    []TestFunc `json:"tests"`
 	Untested []Untested `json:"untested"`
 	// what runs Tests, in Root; empty without any
-	Command  string   `json:"command"`
-	Limits   string   `json:"limits"`
-	Warnings []string `json:"warnings,omitempty"`
-	Run      *Result  `json:"run,omitempty"`
+	Command string `json:"command"`
+	// why Tests are not enough, where they are not
+	FullSuite string   `json:"full_suite,omitempty"`
+	Limits    string   `json:"limits"`
+	Warnings  []string `json:"warnings,omitempty"`
+	Run       *Result  `json:"run,omitempty"`
 
 	args []string
 }
@@ -34,6 +37,15 @@ type Func struct {
 	File    string `json:"file,omitempty"`
 	Line    int    `json:"line,omitempty"`
 	Change  string `json:"change,omitempty"` // new, modified or deleted
+}
+
+// File is a changed file that is not the module's Go code.
+type File struct {
+	File   string `json:"file"`
+	Change string `json:"change"` // new, modified or deleted
+	Kind   string `json:"kind"`   // embedded, testdata, module (go.mod, …) or other
+	Level  string `json:"level"`  // warning or info
+	Note   string `json:"note"`
 }
 
 // Untested is a changed function no test reaches: a warning, or only info
@@ -54,7 +66,7 @@ type TestFunc struct {
 
 const limits = "Tests are found by following calls and uses in the source. → marks a call, ⇢ what may reach the " +
 	"change: a call through an interface, or a use of a function, type, variable or constant. Not followed: " +
-	"reflection (but methods named in templates in Go code), other processes, and changes outside Go code (test data, embedded files, go.mod). " +
+	"reflection (but methods named in templates in Go code), other processes, and files that tests or code open by path outside testdata. " +
 	"These tests are a quick first check: run the full suite before relying on the change."
 
 // maxPattern keeps -run below what a single argument may hold on Linux.
@@ -70,11 +82,18 @@ func LoadTests(ctx context.Context, dir, ref string) (*Tests, error) {
 
 	out := &Tests{
 		Module: a.module, Root: a.root, Since: a.since.ref, Base: a.since.base, Limits: limits, Warnings: a.warnings,
-		Changed: []Func{}, Tests: []TestFunc{}, Untested: []Untested{},
+		Changed: []Func{}, Files: []File{}, Tests: []TestFunc{}, Untested: []Untested{},
 	}
-	if a.graph == nil {
-		return out, nil
+	r := &reached{}
+	if a.graph != nil {
+		r = a.reached() // notes the tests of files too
 	}
+
+	for _, f := range a.others {
+		out.Files = append(out.Files, File{File: f.path, Change: f.how(), Kind: f.kind, Level: f.level, Note: f.note})
+	}
+
+	out.FullSuite = fullSuite(a.others)
 
 	for _, c := range append(append([]*changedFn{}, a.changed...), a.deleted...) {
 		f := a.describe(c.fn)
@@ -82,7 +101,6 @@ func LoadTests(ctx context.Context, dir, ref string) (*Tests, error) {
 		out.Changed = append(out.Changed, f)
 	}
 
-	r := a.reached()
 	for _, f := range r.untested {
 		u := Untested{Func: a.describe(f), Level: "warning", Why: f.minor()}
 		if u.Why != "" {

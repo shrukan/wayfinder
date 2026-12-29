@@ -1989,9 +1989,14 @@ if vim.fn.executable("git") == 1 then
 		)
 	end
 
+	vim.fn.writefile({ "# app", "", "keeps keys" }, dir .. "/NOTES.md")
+	vim.fn.writefile({ "gone" }, dir .. "/gone.txt")
 	git("init", "-q", "-b", "main")
 	git("add", ".")
 	git("commit", "-q", "-m", "start")
+	vim.fn.writefile({ "# app", "", "keeps all keys" }, dir .. "/NOTES.md")
+	vim.fn.delete(dir .. "/gone.txt")
+	vim.fn.writefile(vim.list_extend(vim.fn.readfile(dir .. "/go.mod"), { "// a note" }), dir .. "/go.mod")
 	local store = dir .. "/store/store.go"
 	local src = table.concat(vim.fn.readfile(store), "\n")
 	src = src:gsub("nil, 0o644", "[]byte(k), 0o644"):gsub(
@@ -2075,12 +2080,31 @@ if vim.fn.executable("git") == 1 then
 		vim.api.nvim_feedkeys("d", "x", false)
 		check(#marks().new > 0, "impact diff: d shows it again")
 
+		-- other files: all of them, with what changed; go.mod first, a warning
+		check(text:find("other files (3)", 1, true), "impact: other files: " .. text)
+		check(line_of(v.bufnr, "go.mod") < line_of(v.bufnr, "NOTES.md"), "impact: warnings first: " .. text)
+		select("NOTES.md")
+		local md = vim.fn.bufnr(dir .. "/NOTES.md")
+		vim.wait(5000, function()
+			return #vim.api.nvim_buf_get_extmarks(md, ns, 0, -1, {}) > 0
+		end)
+		check(#vim.api.nvim_buf_get_extmarks(md, ns, 0, -1, {}) == 2, "impact: the change in NOTES.md")
+		check(vim.api.nvim_win_get_cursor(v.code_win())[1] == 3, "impact: NOTES.md at its change")
+		select("gone.txt")
+		vim.wait(5000, function()
+			return vim.api.nvim_win_get_buf(v.code_win()) ~= md
+		end)
+		check(
+			vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(v.code_win()), 0, -1, false)[1] == "gone",
+			"impact: the deleted file"
+		)
+
 		-- a deleted function: its old code, which is no file to open
 		select("old [deleted]")
 		local shown_buf
 		vim.wait(5000, function()
 			shown_buf = vim.api.nvim_win_get_buf(v.code_win())
-			return shown_buf ~= vim.fn.bufnr(store)
+			return shown_buf ~= vim.fn.bufnr(store) and vim.api.nvim_buf_get_lines(shown_buf, 0, 1, false)[1] ~= "gone"
 		end)
 		local at_old = vim.api.nvim_win_get_cursor(v.code_win())[1]
 		check(
@@ -2114,6 +2138,10 @@ if vim.fn.executable("git") == 1 then
 		check(
 			table.concat(notes, " "):find("tests: 1 passed", 1, true),
 			"impact t: says so: " .. table.concat(notes, " | ")
+		)
+		check(
+			table.concat(notes, " "):find("go.mod changed, which can affect any test", 1, true),
+			"impact t: go.mod wants the full suite: " .. table.concat(notes, " | ")
 		)
 
 		local test_file = dir .. "/store/store_test.go"
