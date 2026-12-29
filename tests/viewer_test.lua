@@ -2206,6 +2206,22 @@ do
 	end
 end
 
+-- many warnings are one message
+do
+	notes = {}
+	local many = {}
+	for i = 1, 12 do
+		many[i] = "w" .. i
+	end
+
+	require("wayfinder.cli").warn({ warnings = many })
+	require("wayfinder.cli").warn({})
+	check(
+		#notes == 1 and notes[1]:find("w10\n… and 2 more", 1, true) and not notes[1]:find("w11", 1, true),
+		"warnings: one message: " .. vim.inspect(notes)
+	)
+end
+
 -- plugin and binary must speak the same protocol: an older binary (without
 -- `version`) and one of another protocol are refused, saying what to do
 do

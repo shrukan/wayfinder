@@ -82,14 +82,9 @@ func Load(ctx context.Context, dir string) (*tree.Doc, error) {
 		return nil, fmt.Errorf("load packages: %w", err)
 	}
 
+	doc.Warnings = append(doc.Warnings, golist.Problems(pkgs)...)
 	a := newAnalyzer()
 	for _, p := range pkgs {
-		for _, e := range p.Errors {
-			if len(doc.Warnings) < 20 {
-				doc.Warnings = append(doc.Warnings, e.Error())
-			}
-		}
-
 		if p.TypesInfo == nil {
 			continue
 		}

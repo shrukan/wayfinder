@@ -56,6 +56,24 @@ function M.run(bin, args, root, cb, fresh)
 	)
 end
 
+-- how many warnings one message holds
+local max_warnings = 10
+
+--- Says what went wrong while a document was read, in one message.
+function M.warn(doc)
+	local all = doc.warnings or {}
+	if #all == 0 then
+		return
+	end
+
+	local lines = vim.list_slice(all, 1, max_warnings)
+	if #all > max_warnings then
+		lines[#lines + 1] = ("… and %d more"):format(#all - max_warnings)
+	end
+
+	vim.notify("wayfinder: " .. table.concat(lines, "\n"), vim.log.levels.WARN)
+end
+
 --- The badges of a package view's entries at loc (file and line of a
 --- declaration's name), each once: what wayfinder knows of it.
 function M.badges_at(doc, loc)

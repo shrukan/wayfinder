@@ -66,14 +66,10 @@ func Load(ctx context.Context, dir, target string) (*tree.Doc, error) {
 		return nil, fmt.Errorf("load packages: %w", err)
 	}
 
-	out := &tree.Doc{View: "pkg", Module: g.Module, Roots: []*tree.Node{}}
+	out := &tree.Doc{View: "pkg", Module: g.Module, Roots: []*tree.Node{}, Warnings: golist.Problems(pkgs)}
 	var target_ *packages.Package
 	var others []*packages.Package
 	for _, lp := range pkgs {
-		for _, e := range lp.Errors {
-			out.Warnings = append(out.Warnings, e.Error())
-		}
-
 		if lp.PkgPath == p.Path {
 			target_ = lp
 		} else {

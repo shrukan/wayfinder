@@ -1739,9 +1739,7 @@ function M.open(doc, opts)
 				return vim.notify("wayfinder: " .. err, vim.log.levels.WARN)
 			end
 
-			for _, w in ipairs(doc.warnings or {}) do
-				vim.notify("wayfinder: " .. w, vim.log.levels.WARN)
-			end
+			require("wayfinder.cli").warn(doc)
 
 			local items, root = require("wayfinder.cli").children(doc)
 			-- what goes below the view: the packages below a package's directory

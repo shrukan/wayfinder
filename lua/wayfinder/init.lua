@@ -420,9 +420,7 @@ function M.run(view, opts)
 			return notify(err, vim.log.levels.ERROR)
 		end
 
-		for _, w in ipairs(doc.warnings or {}) do
-			notify(w, vim.log.levels.WARN)
-		end
+		require("wayfinder.cli").warn(doc)
 
 		if #(doc.roots or {}) == 0 then
 			viewer.close()

@@ -222,19 +222,10 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 
 	g := &graph{fns: map[string]*fn{}, callers: map[string]map[string]bool{}, files: map[string]bool{}}
 	embedSeen := map[string]bool{}
-	var warnings []string
-	seenErr := map[string]bool{}
 	through := &ifaces{calls: map[string]*ifaceCall{}}
 	used := &uses{at: map[string]map[string]bool{}, owner: map[string]string{}, templates: map[string]map[string]bool{}}
 	out := &outside{seen: map[string]bool{}}
 	for _, p := range pkgs {
-		for _, e := range p.Errors {
-			if !seenErr[e.Error()] {
-				seenErr[e.Error()] = true
-				warnings = append(warnings, e.Error())
-			}
-		}
-
 		// a .test package is the main go test writes, which names every test
 		if p.TypesInfo == nil || strings.HasSuffix(p.PkgPath, ".test") {
 			continue
@@ -315,7 +306,7 @@ func load(ctx context.Context, root, module string) (*graph, []string, error) {
 	through.connect(g)
 	out.connect(g, through.types, used.owner)
 	startup(g)
-	return g, warnings, nil
+	return g, golist.Problems(pkgs), nil
 }
 
 type decl struct {
