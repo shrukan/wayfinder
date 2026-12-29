@@ -49,8 +49,17 @@ if #vim.api.nvim_list_uis() == 0 then
 
 	vim.api.nvim__redraw = function() end
 	vim.api.nvim_exec2 = function(src, o)
-		return exec2((src:gsub("%f[^\n%z]redraw%f[\n%z]", "")), o)
+		return exec2((src:gsub("%f[^\n%z]redraw%f[\n%z]", "")), o or {})
 	end
+end
+
+-- stops a language server and waits until it is gone: Neovim 0.11.0 hands a
+-- client that is still stopping to the next vim.lsp.start of its name
+local function stop(client)
+	client:stop(true)
+	vim.wait(5000, function()
+		return vim.lsp.get_client_by_id(client.id) == nil
+	end)
 end
 
 local wayfinder = require("wayfinder")
@@ -636,7 +645,7 @@ if vim.fn.executable("gopls") == 1 then
 		v.close()
 	end
 
-	vim.lsp.get_client_by_id(id):stop(true)
+	stop(vim.lsp.get_client_by_id(id))
 end
 
 -- a command's flags sit in a collapsed group: names, type, default, env
@@ -1016,7 +1025,7 @@ do
 	if id then
 		local client = vim.lsp.get_client_by_id(id)
 		if client then
-			client:stop(true)
+			stop(client)
 		end
 	end
 end
@@ -1278,7 +1287,7 @@ do
 
 		local client = vim.lsp.get_client_by_id(id)
 		if client then
-			client:stop(true)
+			stop(client)
 		end
 	end
 
@@ -1496,7 +1505,7 @@ do
 			check(peek.win() == nil, "peek: leaving it closes it")
 		end
 
-		vim.lsp.get_client_by_id(id):stop(true)
+		stop(vim.lsp.get_client_by_id(id))
 	end
 end
 
@@ -1619,7 +1628,7 @@ if vim.fn.executable("gopls") == 1 then
 		check(hover.win() == nil, "hover: moving on closes it")
 	end
 
-	vim.lsp.get_client_by_id(id):stop(true)
+	stop(vim.lsp.get_client_by_id(id))
 end
 
 -- refs: where a symbol is defined, used and implemented, as a tree; for
@@ -1701,7 +1710,7 @@ if vim.fn.executable("gopls") == 1 then
 		v.close()
 	end
 
-	vim.lsp.get_client_by_id(id):stop(true)
+	stop(vim.lsp.get_client_by_id(id))
 end
 
 -- flow is not Go's either: any server with a call hierarchy (TS_LS:
@@ -1828,7 +1837,7 @@ do
 			v.close()
 		end
 
-		vim.lsp.get_client_by_id(id):stop(true)
+		stop(vim.lsp.get_client_by_id(id))
 	end
 end
 
@@ -1930,7 +1939,7 @@ do
 			v.close()
 		end
 
-		vim.lsp.get_client_by_id(id):stop(true)
+		stop(vim.lsp.get_client_by_id(id))
 	end
 end
 

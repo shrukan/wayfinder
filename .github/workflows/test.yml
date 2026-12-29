@@ -26,6 +26,33 @@ jobs:
       - uses: go-task/setup-task@v1
       - name: gopls
         run: go install golang.org/x/tools/gopls@latest
+      # other languages' servers, for the tests of peek, hover, refs and flow
+      # beyond Go
+      - name: typescript-language-server
+        run: npm install --global typescript-language-server@5.3.0 typescript@6.0.3
+      - name: lua-language-server
+        env:
+          VERSION: 3.19.4
+        run: |
+          mkdir -p "$RUNNER_TEMP/lua-ls"
+          curl -fsSL "https://github.com/LuaLS/lua-language-server/releases/download/$VERSION/lua-language-server-$VERSION-linux-x64.tar.gz" |
+            tar xz -C "$RUNNER_TEMP/lua-ls"
+          echo "$RUNNER_TEMP/lua-ls/bin" >> "$GITHUB_PATH"
+      # on one Neovim only: without the grammar the tests check the viewer's
+      # own colours instead. The query is nvim-treesitter's, as in most setups
+      - name: Go treesitter grammar
+        if: matrix.neovim == 'stable'
+        env:
+          GRAMMAR: v0.25.2
+          QUERIES: e5761b293d91875585ff3d96b60fb9d7d778d30a
+        run: |
+          dir="$RUNNER_TEMP/go-ts"
+          mkdir -p "$dir/parser" "$dir/queries/go"
+          git clone --quiet --depth 1 --branch "$GRAMMAR" https://github.com/stefanvanburen/tree-sitter-go "$dir/src"
+          cc -shared -fPIC -Os -I "$dir/src/src" "$dir/src/src/parser.c" -o "$dir/parser/go.so"
+          curl -fsSL "https://raw.githubusercontent.com/nvim-treesitter/nvim-treesitter/$QUERIES/runtime/queries/go/highlights.scm" \
+            -o "$dir/queries/go/highlights.scm"
+          echo "GO_TS=$dir" >> "$GITHUB_ENV"
       - name: test
         run: task test
 
