@@ -108,6 +108,8 @@ The binary goes to `$(go env GOPATH)/bin`, which must be on PATH, or set
 :Wayfinder [view] [layout] [package]
     Opens a view of the module of the current file. Without a view, the
     module. layout is one of float, current, split (|wayfinder-config|).
+    <Tab> completes views, layouts and what a view takes: the module's
+    packages for pkg, branches and tags for impact.
 
     module      the module: commands and packages, opened in place
     cmds        the command tree (urfave/cli v1-v3, cobra)

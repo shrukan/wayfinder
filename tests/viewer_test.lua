@@ -1982,6 +1982,35 @@ if vim.fn.executable("git") == 1 then
 		check(text:find("TestSave", 1, true), "impact: the test that reaches it")
 		v.close()
 	end
+
+	-- the refs it can compare with, from the repository
+	git("tag", "v1.0.0")
+	check(
+		vim.deep_equal(vim.fn.getcompletion("Wayfinder impact v", "cmdline"), { "v1.0.0" }),
+		"complete: impact's refs: " .. vim.inspect(vim.fn.getcompletion("Wayfinder impact v", "cmdline"))
+	)
+end
+
+-- completion: the views, then what a view takes and the layouts, narrowed
+-- to what is typed
+do
+	vim.cmd("only")
+	vim.cmd.edit(mod .. "/v3app/main.go")
+	wayfinder.setup({ bin = os.getenv("WAYFINDER_BIN") })
+	for line, want in pairs({
+		["im"] = { "impact" },
+		["pkg v3app"] = { "v3app", "v3app/sub" },
+		["pkg split v3app/"] = { "v3app/sub" },
+		["pkg v3app s"] = { "split" },
+		["flow ca"] = { "callers" },
+		["refs impl"] = { "implementations" },
+		["peek "] = { "definition", "type" },
+		["cmds split "] = {},
+		["hover "] = {},
+	}) do
+		local got = vim.fn.getcompletion("Wayfinder " .. line, "cmdline")
+		check(vim.deep_equal(got, want), ("complete: %q: %s"):format(line, vim.inspect(got)))
+	end
 end
 
 -- plugin and binary must speak the same protocol: an older binary (without

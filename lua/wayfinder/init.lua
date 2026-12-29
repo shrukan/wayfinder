@@ -92,6 +92,8 @@ local function module_of()
 	return root, path
 end
 
+M.module_of = module_of
+
 --- The shape of the CLI's output this plugin reads; wayfinder-go version
 --- must report the same.
 M.protocol = 2

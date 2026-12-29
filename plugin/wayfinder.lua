@@ -37,27 +37,8 @@ vim.api.nvim_create_user_command("Wayfinder", function(o)
 	wf.run(o.fargs[1], opts)
 end, {
 	nargs = "*",
-	complete = function(_, line)
-		local fs = require("wayfinder")
-		local n = #vim.split(vim.trim(line), "%s+") - (line:match("%s$") and 0 or 1)
-		if n <= 1 then
-			return fs.views
-		end
-
-		local view = vim.split(vim.trim(line), "%s+")[2]
-		if view == "peek" then
-			return fs.peeks
-		end
-
-		if view == "flow" then
-			return vim.list_extend({ "callers" }, fs.layouts)
-		end
-
-		if view == "refs" then
-			return vim.list_extend(vim.deepcopy(require("wayfinder.refs").parts), fs.layouts)
-		end
-
-		return fs.layouts
+	complete = function(lead, line, pos)
+		return require("wayfinder.complete").complete(lead, line:sub(1, pos))
 	end,
-	desc = "Open a wayfinder view of the current Go module: :Wayfinder [cmds|pkg] [current|split|float] [package], :Wayfinder peek [type], :Wayfinder refs [part]",
+	desc = "Find your way around the code: :Wayfinder [view] [layout] [package, ref or part] (:help :Wayfinder)",
 })
