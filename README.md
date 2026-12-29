@@ -1,13 +1,23 @@
 # wayfinder
 
-Find your way around a large Go codebase from Neovim: which packages it has
-and how they depend on each other, which commands the program offers, how a
-flow runs through it, and how a package works inside.
+Find your way around a large Go codebase from Neovim. wayfinder shows code
+as a tree with the source beside it: move through the tree and the code
+follows.
 
-wayfinder shows a module as a tree beside its code. Moving through the tree
-is the exploring: the code of the entry under the cursor follows at once.
-Everything comes from the source, read with Go's own type checker; no LLM
-is involved.
+![The calls and callers of a function, with the objects and the code of the caller under the cursor](docs/images/flow.png)
+
+- **How is this wired?** What a function calls and who calls it, opened
+  step by step.
+- **Where do I start?** The module's packages, the most relied on first;
+  a package's entry points, types and state; a program's commands.
+- **What does my change touch?** The functions, commands and tests that
+  reach it. One key runs just those tests; a coding agent can do the same
+  from a shell.
+- **Who uses this?** Every use, under the function it is in.
+
+Everything comes from the source, read with Go's own type checker; no LLM is
+involved. Peek, hover, references and flow also work with other language
+servers, without what wayfinder knows of Go.
 
 ## Requirements
 
@@ -121,6 +131,8 @@ They are all one tree with the same keys: everything opens in place, read
 when first opened and kept until a Go file is saved, so opening it again or
 going back is instant. A view can name its layout: `:Wayfinder cmds split`.
 
+![The module: its packages, one of them open](docs/images/module.png)
+
 **The module.** Its packages as a directory tree, the ones the module relies
 on most first (a package weighs one, plus one per package that imports it),
 each with how many packages import it, how many it imports and its lines. A
@@ -137,6 +149,8 @@ open into theirs, so the import graph can be walked.
 | state | package-level variables its functions write, with who writes them, and `init` functions |
 | files | each file with its doc and its declarations; in Go a file is often one mechanism |
 | imports, imported by | the module's packages on either side |
+
+![A package: a type with its fields, constructors and methods](docs/images/package.png)
 
 **The command tree** reads urfave/cli (v1–v3) and cobra programs: commands
 with their subcommands, handler and flags. A handler opens into what it
@@ -162,6 +176,8 @@ works with any language server, not only gopls. The title shows the way
 back and where the definition is, and the float is as high as the
 definition.
 
+![The impact of a change: three tests reach it, and after a run all three show as failed](docs/images/impact.png)
+
 **The impact** (`:Wayfinder impact`) of this branch: the functions, types,
 variables and constants changed since it left the default branch
 (uncommitted changes included), new, modified or deleted; the module's
@@ -174,19 +190,15 @@ callback), or a use of a type, variable or constant. `t` runs the tests
 that reach the changes and shows how each went, the failures at the line
 that failed.
 
+![The references of a method, each under the function it is in](docs/images/refs.png)
+
 **The references** (`:Wayfinder refs`) of the symbol under the cursor:
 its definition, references and implementations, in the viewer, so the
-code follows the cursor. Any language gets its files and their lines.
-For Go the uses gather by package, each under the function it is in: the
-line shows the use, the badges what wayfinder knows of the function
-(`complex 23`, `effects: exec`), and it opens into what it calls, with
-`gr` into who calls it. `:Wayfinder refs implementations` shows one part
-alone.
-
-**Other languages.** Peek, hover and refs need only a language server.
-What wayfinder adds beyond it comes per language from
-`lua/wayfinder/lang/` (Go today): a language with a file there gets its
-grouping, the function a line is in, its tests and its facts.
+code follows the cursor. The uses gather by package, each under the function
+it is in: the line shows the use, the badges what wayfinder knows of the
+function (`complex 23`, `effects: exec`), and it opens into what it calls,
+with `gr` into who calls it. Other languages get their files and the lines
+in each. `:Wayfinder refs implementations` shows one part alone.
 
 **The hover** (`:Wayfinder hover`) is the language server's hover, laid
 out: the declaration first as highlighted code (no ```` ``` ```` fences),
@@ -243,6 +255,9 @@ opts = {
 name, or as `"<wincmd-l>"` for the keys that move right.
 
 ## Badges
+
+<details>
+<summary>What the tags in brackets after an entry mean</summary>
 
 The tags in brackets after an entry. Those that count uses (`used ×…`,
 `read`/`write ×…`, `not used outside`) show in the footer only; the others
@@ -302,6 +317,8 @@ also on the tree's lines.
 | `receiver` | the method's receiver |
 | `via cfg` | a type met only through a variable |
 
+</details>
+
 ## Configuration
 
 `setup()` or lazy.nvim's `opts`; everything is optional:
@@ -336,8 +353,8 @@ view needs, a package and its importers for instance, and takes the rest
 from the compiler's export data, so a large module stays fast. **The plugin**
 shows that tree and asks gopls for what only a language server knows: calls,
 callers and implementations. Every view prints the same document, so a new
-view needs no new UI, and another language would need only its own
-analyzer.
+view needs no new UI, and full support for another language would need only
+its own analyzer.
 
 The command tree follows command values from where they are created,
 through variables, function results, parameters, slices and `append`, into
